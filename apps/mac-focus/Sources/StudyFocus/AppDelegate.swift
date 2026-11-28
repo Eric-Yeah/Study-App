@@ -7,9 +7,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var enforcer: Enforcer!
     private var statusItem: NSStatusItem!
     private var titleTimer: Timer?
+    /// Hält macOS davon ab, die Timer dieser Fenster-losen App zu drosseln (App Nap). Der Rechner darf trotzdem schlafen.
+    private var activity: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep], reason: "Study Focus fragt den Fokusstatus ab und sperrt Programme")
         enforcer = Enforcer(service: service)
         statusItem = NSStatusItem.system()
         statusItem.menu = NSMenu()

@@ -177,3 +177,27 @@ private func state(active: Bool = true, now: Double = 1_000_000, until: Double? 
         #expect(clockText(ms: -5) == "0:00")
     }
 }
+
+@Suite struct ListedWhileIdleTests {
+    private func snap(active: Bool, receivedAt: Double = 5_000_000) -> Snapshot {
+        Snapshot(state: state(active: active, until: active ? 1_600_000 : nil), receivedAt: receivedAt)
+    }
+    private let now: Double = 5_010_000
+
+    @Test func listedAppWhileNotBlockingTriggersRefresh() {
+        #expect(listedWhileIdle(id: "com.hnc.Discord", name: "Discord", snapshot: snap(active: false), localNow: now))
+        #expect(listedWhileIdle(id: nil, name: "Steam", snapshot: snap(active: false), localNow: now))
+    }
+
+    @Test func noRefreshWhenAlreadyBlockingOrNotListedOrNoState() {
+        #expect(!listedWhileIdle(id: "com.hnc.Discord", name: "Discord", snapshot: snap(active: true), localNow: now))
+        #expect(!listedWhileIdle(id: "com.apple.Safari", name: "Safari", snapshot: snap(active: false), localNow: now))
+        #expect(!listedWhileIdle(id: "com.apple.finder", name: "Steam", snapshot: snap(active: false), localNow: now)) // Schutzliste
+        #expect(!listedWhileIdle(id: "com.hnc.Discord", name: "Discord", snapshot: nil, localNow: now))
+    }
+
+    @Test func staleAnswerCountsAsNotBlockingSoItRefreshes() {
+        // 10 Minuten alter Stand (offline): blocking() ist aus, ein Programm der Liste löst die Abfrage aus
+        #expect(listedWhileIdle(id: "com.hnc.Discord", name: "Discord", snapshot: snap(active: true), localNow: 5_000_000 + 10 * 60_000))
+    }
+}

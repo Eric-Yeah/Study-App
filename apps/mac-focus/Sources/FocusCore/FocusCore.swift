@@ -138,6 +138,14 @@ public func decide(id: String?, name: String?, snapshot: Snapshot?, localNow: Do
     return snap.state.levelValue == .strict ? .challenge : .hide
 }
 
+/// Steht das Programm auf der Liste, obwohl gerade nicht gesperrt wird (Pause, Leerlauf, alter Stand)? Dann kann der Timer
+/// inzwischen wieder laufen (zum Beispiel nach der Pause), und die App sollte sofort beim Server nachfragen statt auf die
+/// nächste planmäßige Abfrage zu warten.
+public func listedWhileIdle(id: String?, name: String?, snapshot: Snapshot?, localNow: Double) -> Bool {
+    guard let snap = snapshot, !blocking(snap, localNow: localNow).active else { return false }
+    return matchesBlocked(id: id, name: name, list: snap.state.apps, neverBlock: snap.state.neverBlock)
+}
+
 // MARK: - Verbindung
 
 public struct Connection: Codable, Equatable {

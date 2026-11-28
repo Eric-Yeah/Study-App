@@ -22,6 +22,8 @@ final class Enforcer {
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.sweep() }
         RunLoop.main.add(t, forMode: .common)
         tick = t
+        // Kommt eine frische Antwort (zum Beispiel nach der Pause), sofort durchgreifen statt bis zum nächsten Takt zu warten
+        service.onFresh = { [weak self] in self?.sweep() }
     }
 
     /// Jede Sekunde: sperren, was auf der Liste steht und wieder sichtbar wurde. Beendet den Bildschirm, wenn nichts mehr gesperrt ist.
@@ -32,15 +34,24 @@ final class Enforcer {
             return
         }
         overlay?.model.remaining = remainingText(ms: b.remainingMs)
-        for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular { handle(app) }
+        for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular { handle(app, fromSweep: true) }
     }
 
-    private func handle(_ app: NSRunningApplication) {
+    private func handle(_ app: NSRunningApplication, fromSweep: Bool = false) {
         guard app.activationPolicy == .regular, app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
         let id = app.bundleIdentifier
         let name = app.localizedName
         let decision = service.decision(id: id, name: name)
-        guard decision != .allow else { return }
+        guard decision != .allow else {
+            // Ein Programm der Liste kommt nach vorn, aber laut letztem Stand ist nichts gesperrt: Vielleicht läuft der Timer
+            // längst wieder (Pause beendet). Sofort nachfragen. Aus dem Sekundentakt nur, wenn es vorn ist, sonst würde ein
+            // Hintergrundprogramm ohne Fenster den ganzen Tag Anfragen auslösen.
+            if (!fromSweep || app.isActive) && !app.isHidden
+                && listedWhileIdle(id: id, name: name, snapshot: service.snapshot, localNow: service.nowMs) {
+                service.pollSoon(minGap: fromSweep ? 10 : 2, reason: "\(name ?? id ?? "?") steht auf der Liste, Stand ist \"nicht gesperrt\"")
+            }
+            return
+        }
         // Nur was der Nutzer gerade nach vorn geholt hat, wird gezählt und gemeldet. Im Hintergrund wird still verborgen.
         let wasActive = app.isActive
         if !app.isHidden {

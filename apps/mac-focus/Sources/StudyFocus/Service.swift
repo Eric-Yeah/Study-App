@@ -15,6 +15,9 @@ final class FocusService {
     private(set) var counters: DayCounters
     var connection: Connection?
     var onChange: (() -> Void)?
+    /// Wird nach jeder erfolgreichen Antwort aufgerufen (der Eingriff läuft sofort, ohne auf den nächsten Takt zu warten)
+    var onFresh: (() -> Void)?
+    private var lastPollAt: Double = 0
 
     /// Ausnahmen nach "Trotzdem öffnen": Schlüssel des Programms -> Ende (Millisekunden der eigenen Uhr)
     private var overrides: [String: Double] = [:]
@@ -105,11 +108,19 @@ final class FocusService {
         onChange?()
     }
 
+    /// Fragt sofort nach, höchstens alle minGap Sekunden (mehrere Auslöser in kurzer Zeit zählen einmal).
+    func pollSoon(minGap: Double, reason: String) {
+        guard connection != nil, !inFlight, nowMs - lastPollAt >= minGap * 1000 else { return }
+        log("Abfrage sofort: \(reason)")
+        poll()
+    }
+
     func poll() {
         pollTimer?.invalidate()
         guard let c = connection, let url = URL(string: c.url) else { onChange?(); return }
         guard !inFlight else { schedule(after: 3); return }
         inFlight = true
+        lastPollAt = nowMs
         rollDay()
         let sent = counters
         let sendReport = reportDirty
@@ -146,6 +157,7 @@ final class FocusService {
             if reported && counters == sent { reportDirty = false }
             log("Antwort: aktiv=\(state.active) Stufe=\(state.level) Apps=\(state.apps.count) Rest=\(Int(blocking.remainingMs / 1000)) s")
             schedule(after: nextPollDelay(snapshot, failed: false))
+            onFresh?()
         case 401:
             failure = .rejected
             schedule(after: 60)

@@ -7,6 +7,7 @@ Kleine Menüleisten-App, die während einer Fokusphase der Study App ausgewählt
 1. Die Study App speichert die **Sperrliste** und die **Stufe** (Einstellungen → Apps am Mac sperren).
 2. Die Mac-App fragt alle 10 Sekunden (30 Sekunden ohne Fokus) die Edge Function `focus-state`. Die Function rechnet aus dem Timer-Zustand (`timer_state`), ob gerade eine **Fokusphase läuft**, und schickt Liste, Stufe und das Ende der Phase.
 3. Zwischen den Abfragen rechnet die Mac-App mit ihrer Uhr weiter (Unterschied zur Serveruhr ist aus der Antwort bekannt). Pause, Ende und Pausenphasen heben die Sperre innerhalb der Abfragezeit auf.
+   **Fortsetzen nach einer Pause:** Ohne Sperre fragt die App nur alle 30 Sekunden. Darum fragt sie sofort nach, sobald ein Programm der Liste nach vorn kommt, obwohl laut letztem Stand nichts gesperrt ist (höchstens alle 2 Sekunden, aus dem Sekundentakt nur für das vorderste Programm alle 10 Sekunden), und greift mit der frischen Antwort sofort ein, meist nach unter einer Sekunde. Dazu verhindert die App, dass macOS ihre Timer drosselt (App Nap). Ein Programm der Liste, das schon im Hintergrund sichtbar ist, wird erst mit der nächsten planmäßigen Abfrage (bis zu 30 Sekunden) erfasst, bis du es nach vorn holst.
 4. Wird ein Programm der Liste nach vorn geholt oder gestartet, greift die App ein:
    - **Sanft:** Programm wird sofort verborgen (`NSRunningApplication.hide()`, keine Berechtigung nötig), ein Hinweis zeigt die Restzeit.
    - **Streng:** Programm wird verborgen und ein Bildschirm zeigt die Restzeit. „Trotzdem öffnen“ geht erst nach der Wartezeit und gibt das Programm dann 5 Minuten frei. Jede Umgehung wird gezählt.
@@ -52,7 +53,7 @@ Programme zum Sperren findest du im Menü unter **Laufende Programme** (Name und
 ```
 Sources/FocusCore   Logik ohne Oberfläche (Zeitrechnung, Vergleich der Programme, Entscheidung), spiegelt packages/core/src/focusBlock.ts
 Sources/StudyFocus  Menüleiste (AppDelegate), Abfrage (Service), Eingriff (Enforcer), Hinweis und Bildschirm (UI), Dateien (Store)
-Tests/              Swift Testing, 18 Tests
+Tests/              Swift Testing, 21 Tests
 ```
 
 Die Zahlen (Wartezeit, Abfrageabstände, Schutzliste) stehen nur in `packages/core/src/config.ts` unter `focusBlock` und kommen mit jeder Antwort von `focus-state`.

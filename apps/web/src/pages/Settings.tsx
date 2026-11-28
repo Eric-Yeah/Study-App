@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { AdminLog } from '../components/AdminLog';
 import { DevicesCard } from '../components/DevicesCard';
 import { FitnessLink } from '../components/FitnessLink';
+import { FocusBlockCard } from '../components/FocusBlockCard';
 import { PushCard } from '../components/PushCard';
 import { TimerSoundCard } from '../components/TimerSoundCard';
 import { DsbCard } from '../components/DsbCard';
@@ -147,6 +148,8 @@ export function Settings() {
       <PushCard />
 
       <FitnessLink />
+
+      <FocusBlockCard />
 
       <div className="card stack">
         <h2>Version</h2>

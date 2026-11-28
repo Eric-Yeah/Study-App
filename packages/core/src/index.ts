@@ -44,3 +44,4 @@ export * from './ics';
 export * from './deadlines';
 export * from './semester';
 export * from './icalUrl';
+export * from './focusBlock';

@@ -22,6 +22,7 @@ const suites = [
   ['dsb-plan', 'dsb.mjs'],
   ['fitness-ingest', 'fitness.mjs'],
   ['ical-fetch', 'ical.mjs'],
+  ['focus-state', 'focus.mjs'],
 ];
 const only = process.argv[2];
 let failed = 0;

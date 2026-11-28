@@ -12,6 +12,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '2026.11.28.1',
+    date: '28. November 2026',
+    items: [
+      { icon: '🛡️', title: 'Apps am Mac während des Fokus sperren', text: 'Unter Einstellungen → Apps am Mac sperren wählst du Programme wie Discord oder Steam aus. Eine kleine Mac-App (Ordner apps/mac-focus, du baust sie selbst) hält sie während der Fokusphase zurück und gibt sie in den Pausen wieder frei. Sanft verbirgt die App sofort wieder, Streng zeigt einen Bildschirm mit Wartezeit und zählt jede Umgehung. Das ist eine zweite Hürde, kein Schloss. Die Mac-App fragt nur ab, ob gerade gesperrt wird, und meldet Zähler zurück, nie welche Programme du benutzt.' },
+    ],
+  },
+  {
     version: '2026.10.29.1',
     date: '29. Oktober 2026',
     items: [

@@ -399,8 +399,49 @@ export const CONFIG = {
     streakLookbackDays: 400,
     overdueTaskDays: 14, // offene Aufgaben der letzten Tage erscheinen noch auf Heute
   },
+  focusBlock: {
+    // Apps am Mac während der Fokusphase sperren (Mac-App apps/mac-focus). Alle Zahlen für die Mac-App kommen von hier über focus-state.
+    maxApps: 40,
+    maxNameLength: 60,
+    waitSeconds: { default: 20, min: 5, max: 120 }, // Wartezeit in der strengen Stufe, bevor "Trotzdem öffnen" geht
+    overrideMinutes: 5, // so lange darf eine App nach dem Umgehen offen bleiben
+    pollSeconds: { idle: 30, active: 10 }, // Abfrage der Mac-App beim Server: ohne und mit laufender Fokusphase
+    offlineMaxMinutes: 5, // ohne Verbindung sperrt die Mac-App höchstens so lange weiter, danach gilt der Zustand als unbekannt
+    maxRequestsPerHour: 900, // je Verbindung (10 s Abstand sind 360 pro Stunde)
+    maxLinks: 3, // Mac-Verbindungen je Konto
+    maxFutureSkewMs: 5 * 60_000, // eine Startzeit weiter in der Zukunft gilt als falsche Uhr
+    maxDurationMs: 3 * 60 * 60_000, // längere Phasen im Timer-Zustand gelten als kaputt
+    keepDays: 60, // Zähler (verborgen, umgangen) je Tag so lange aufheben
+    // Diese Programme sperrt die Mac-App nie, sonst sperrt man sich aus dem Rechner oder aus der Sperre selbst aus
+    neverBlock: [
+      'com.apple.finder',
+      'com.apple.systempreferences',
+      'com.apple.ActivityMonitor',
+      'com.apple.loginwindow',
+      'com.apple.dock',
+      'com.apple.systemuiserver',
+      'com.apple.controlcenter',
+      'com.apple.notificationcenterui',
+      'com.apple.Terminal',
+      'de.study.focus',
+    ] as readonly string[],
+    // Vorschläge zum Antippen (Bundle-ID und Name wie im Mac). Browser fehlen mit Absicht: Die Study App läuft meist in einem.
+    presets: [
+      { id: 'com.hnc.Discord', name: 'Discord' },
+      { id: 'com.valvesoftware.steam', name: 'Steam' },
+      { id: 'com.spotify.client', name: 'Spotify' },
+      { id: 'net.whatsapp.WhatsApp', name: 'WhatsApp' },
+      { id: 'ru.keepcoder.Telegram', name: 'Telegram' },
+      { id: 'org.whispersystems.signal-desktop', name: 'Signal' },
+      { id: 'com.apple.MobileSMS', name: 'Nachrichten' },
+      { id: 'com.tinyspeck.slackmacgap', name: 'Slack' },
+      { id: 'com.apple.TV', name: 'TV' },
+      { id: 'com.apple.Music', name: 'Musik' },
+      { id: 'com.epicgames.EpicGamesLauncher', name: 'Epic Games Launcher' },
+    ] as readonly { id: string; name: string }[],
+  },
   study: {
-    // Studium: Startwerte aus der Recherche (docs/studenten-feature-recherche.md). Prüfungsordnungen weichen ab, darum sind
+    //Studium: Startwerte aus der Recherche (docs/studenten-feature-recherche.md). Prüfungsordnungen weichen ab, darum sind
     // Rundung, Versuche und Noten-Schritte hier einstellbar und kein Gesetz. Manuelle Werte gehen vor.
     hoursPerEcts: 27.5, // 1 ECTS sind 25 bis 30 Stunden Arbeit
     weeksPerSemester: 15,

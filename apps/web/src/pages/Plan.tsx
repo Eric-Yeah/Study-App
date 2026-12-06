@@ -1,5 +1,6 @@
 import { lessonsOn, splitFreePeriods, toIsoDate, type Timetable } from '@study/core';
-import { ChevronRight, Plus, Sparkles, Trash2, Utensils } from 'lucide-react';
+import { ChevronDown, ChevronRight, Plus, Sparkles, Trash2, Utensils } from 'lucide-react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { TimetableGrid } from '../components/TimetableGrid';
 import { formatAgendaDay, formatMinutes } from '../lib/format';
@@ -42,6 +43,7 @@ function DayCard({
   onRemove: (id: string) => void;
 }) {
   const { dow, dom, month } = dayParts(date);
+  const [open, setOpen] = useState(false);
   const total = blocks.reduce((s, b) => s + b.minutes, 0);
   const scale = Math.max(total, 120);
   // Pro Fach zusammenfassen, in der Reihenfolge des ersten Blocks. Die Klausur nur nennen, wenn ihr Titel mehr sagt als das Fach.
@@ -59,8 +61,8 @@ function DayCard({
   }
 
   return (
-    <article className={`day-card${date === todayIso ? ' today' : ''}${blocks.length === 0 ? ' off' : ''}`}>
-      <header className="day-head">
+    <article className={`day-card${date === todayIso ? ' today' : ''}${blocks.length === 0 ? ' off' : ''}${open ? ' open' : ''}`}>
+      <button type="button" className="day-head" aria-expanded={open} aria-controls={`day-${date}`} disabled={blocks.length === 0} onClick={() => setOpen((o) => !o)}>
         <div className="day-date" aria-hidden="true">
           <span>{dow}</span>
           <b>{dom}</b>
@@ -83,7 +85,8 @@ function DayCard({
           <b>{total === 0 ? '–' : formatMinutes(total)}</b>
           <small>{total === 0 ? 'nichts geplant' : 'geplant'}</small>
         </div>
-      </header>
+        {blocks.length > 0 && <ChevronDown className="day-chev" size={18} aria-hidden="true" />}
+      </button>
 
       <div className="day-bar" aria-hidden="true">
         {blocks.map((b) => (
@@ -91,8 +94,7 @@ function DayCard({
         ))}
       </div>
 
-      <div className="day-groups">
-        {blocks.length === 0 && <p className="hint">Heute steht kein Lernblock in Claudes Plan.</p>}
+      <div className="day-groups" id={`day-${date}`} hidden={!open}>
         {groups.map((g) => (
           <section key={g.subject.id} className="day-group" style={{ ['--c' as string]: g.subject.color }}>
             <header>

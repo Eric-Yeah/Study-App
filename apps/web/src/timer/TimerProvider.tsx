@@ -5,7 +5,7 @@ import { formatClock, uid } from '../lib/format';
 import { supabase } from '../lib/supabase';
 import { answerSoundQuestion, chimeIfOn, needsSoundQuestion, unlockAudio } from '../lib/timerSound';
 import { useStore, type TimerSettings } from '../state/store';
-import type { TimerPhase, TimerState } from './types';
+import type { BreakKind, TimerPhase, TimerState } from './types';
 
 /**
  * Fokus-Timer mit Abgleich zwischen Geräten.
@@ -53,6 +53,8 @@ interface TimerApi {
   reset: () => void;
   skip: () => void;
   setSubject: (id: string | null) => void;
+  /** Pause nach der Konzentrationsphase wählen (kurz oder lang). Steht der Timer in einer Pause, die noch nicht läuft, wechselt sie sofort. */
+  setBreak: (kind: BreakKind) => void;
 }
 
 const TimerContext = createContext<TimerApi | null>(null);
@@ -186,13 +188,13 @@ export function TimerProvider({ children }: { children: ReactNode }) {
   );
 
   const nextPhase = useCallback(
-    (t: TimerState): Pick<TimerState, 'phase' | 'durationMs' | 'completedFocus'> => {
+    (t: TimerState): Pick<TimerState, 'phase' | 'durationMs' | 'completedFocus' | 'nextBreak'> => {
       if (t.phase === 'focus') {
-        const completed = t.completedFocus + 1;
-        const phase: TimerPhase = completed % app.timer.sessionsUntilLongBreak === 0 ? 'longBreak' : 'shortBreak';
-        return { phase, durationMs: phaseMs(phase, app.timer), completedFocus: completed };
+        // Die Pause wählt der Nutzer, ohne Wahl gilt die kurze.
+        const phase: TimerPhase = t.nextBreak === 'long' ? 'longBreak' : 'shortBreak';
+        return { phase, durationMs: phaseMs(phase, app.timer), completedFocus: t.completedFocus + 1, nextBreak: 'short' };
       }
-      return { phase: 'focus', durationMs: phaseMs('focus', app.timer), completedFocus: t.completedFocus };
+      return { phase: 'focus', durationMs: phaseMs('focus', app.timer), completedFocus: t.completedFocus, nextBreak: 'short' };
     },
     [app.timer],
   );
@@ -279,6 +281,16 @@ export function TimerProvider({ children }: { children: ReactNode }) {
         commit({ ...t, ...nextPhase(t), status: 'idle', startedAt: null, elapsedMs: 0, runId: null });
       },
       setSubject: (id) => commit({ ...timerRef.current, subjectId: id }),
+      setBreak: (kind) => {
+        const t = timerRef.current;
+        if (t.phase === 'focus') {
+          commit({ ...t, nextBreak: kind });
+          return;
+        }
+        if (t.status !== 'idle') return; // eine laufende Pause bleibt, wie sie ist
+        const phase: TimerPhase = kind === 'long' ? 'longBreak' : 'shortBreak';
+        commit({ ...t, phase, durationMs: phaseMs(phase, app.timer), nextBreak: 'short' });
+      },
     };
   }, [timer, now, synced, commit, recordFocus, nextPhase, app.timer, withSoundQuestion]);
 

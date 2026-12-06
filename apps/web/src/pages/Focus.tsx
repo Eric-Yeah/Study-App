@@ -8,7 +8,7 @@ import { likelySubjectId, nextUpFor } from '../state/daily';
 import { learnedMinutesOn } from '../state/selectors';
 import { useStore } from '../state/store';
 import { useTimer } from '../timer/TimerProvider';
-import { PHASE_LABELS } from '../timer/types';
+import { PHASE_LABELS, type BreakKind } from '../timer/types';
 
 const PRESETS = [15, 25, 45, 60];
 
@@ -19,7 +19,10 @@ export function Focus() {
   const subjects = state.subjects.filter((s) => s.status !== 'dropped' || s.isAdvanced || s.isExamSubject);
   const running = t.status === 'running';
   const learned = learnedMinutesOn(state.sessions, toIsoDate(new Date()));
-  const round = (t.completedFocus % state.timer.sessionsUntilLongBreak) + (t.phase === 'focus' ? 1 : 0);
+  const onBreak = t.phase !== 'focus';
+  // Gewählte Pause: vor und während der Konzentrationsphase die Wahl, in einer Pause die aktuelle Art
+  const breakKind: BreakKind = onBreak ? (t.phase === 'longBreak' ? 'long' : 'short') : t.nextBreak === 'long' ? 'long' : 'short';
+  const canPickBreak = !onBreak || t.status === 'idle';
 
   // Fach vorwählen, wenn noch keins gewählt ist: das Fach aus dem Tagesplan, sonst die laufende Stunde oder das zuletzt gelernte Fach
   const preselected = useRef(false);
@@ -57,9 +60,7 @@ export function Focus() {
       <div className="card stack focus-card">
         <div className="between" style={{ width: '100%' }}>
           <h1 style={{ fontSize: 24 }}>Fokus</h1>
-          <span className="muted">
-            Session {Math.max(1, round)} von {state.timer.sessionsUntilLongBreak}
-          </span>
+          <span className="muted">{onBreak ? 'Pause' : `Danach: ${breakKind === 'long' ? 'lange' : 'kurze'} Pause`}</span>
         </div>
         <div className="row focus-chips" role="group" aria-label="Fach">
           {subjects.map((s) => (
@@ -74,6 +75,16 @@ export function Focus() {
             {lengths.map((m) => (
               <button key={m} type="button" className="chip" aria-pressed={minutes === m} onClick={() => timer.setLength(m)}>
                 {m} min
+              </button>
+            ))}
+          </div>
+        )}
+        {canPickBreak && (
+          <div className="row focus-chips" role="group" aria-label={onBreak ? 'Art der Pause' : 'Pause danach'}>
+            <span className="muted">{onBreak ? 'Diese Pause:' : 'Pause danach:'}</span>
+            {(['short', 'long'] as const).map((k) => (
+              <button key={k} type="button" className="chip" aria-pressed={breakKind === k} onClick={() => timer.setBreak(k)}>
+                {k === 'short' ? `Kurz · ${state.timer.shortBreakMin} min` : `Lang · ${state.timer.longBreakMin} min`}
               </button>
             ))}
           </div>
@@ -140,15 +151,7 @@ export function Focus() {
             format={(v) => `${v} min`}
             onChange={(longBreakMin) => dispatch({ type: 'setTimer', timer: { longBreakMin } })}
           />
-          <PlainSlider
-            label="Sessions bis zur langen Pause"
-            value={state.timer.sessionsUntilLongBreak}
-            min={2}
-            max={8}
-            format={(v) => String(v)}
-            onChange={(sessionsUntilLongBreak) => dispatch({ type: 'setTimer', timer: { sessionsUntilLongBreak } })}
-          />
-          <p className="hint">Neue Längen gelten ab der nächsten Phase.</p>
+          <p className="hint">Neue Längen gelten ab der nächsten Phase. Ob nach einer Konzentrationsphase eine kurze oder lange Pause kommt, wählst du selbst oben.</p>
         </div>
       </div>
     </div>

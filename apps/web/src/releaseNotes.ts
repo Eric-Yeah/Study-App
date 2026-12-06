@@ -12,6 +12,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '2026.12.06.1',
+    date: '6. Dezember 2026',
+    items: [
+      { icon: '⏱️', title: 'Pause selbst wählen', text: 'Im Fokus wählst du jetzt selbst, ob nach der Konzentrationsphase eine kurze oder eine lange Pause kommt (Chips „Pause danach“). Die Automatik „nach X Sessions eine lange Pause“ ist weg. Ohne Wahl kommt die kurze Pause, nach jeder Pause gilt wieder kurz. Du kannst die Wahl auch noch während der Phase ändern, und eine Pause, die noch nicht läuft, lässt sich umstellen.' },
+    ],
+  },
+  {
     version: '2026.11.28.1',
     date: '28. November 2026',
     items: [

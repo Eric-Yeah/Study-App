@@ -35,6 +35,7 @@ import { Notes } from './pages/Notes';
 import { Onboarding } from './pages/Onboarding';
 import { ReleaseNotes } from './components/ReleaseNotes';
 import { LanisAutoProvider } from './lib/lanisAuto';
+import { ClaudeSync } from './components/ClaudeSync';
 import { PushSync } from './components/PushSync';
 import { UpdateManager } from './components/UpdateManager';
 import { Plan } from './pages/Plan';
@@ -105,6 +106,7 @@ function Layout() {
       </nav>
       <UpdateManager />
       <PushSync />
+      <ClaudeSync />
       <ReleaseNotes />
       <main className="main">
         {syncError && (

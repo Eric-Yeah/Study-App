@@ -1,23 +1,14 @@
-import { lessonsOn, splitFreePeriods, toIsoDate, type PlanDay, type Timetable } from '@study/core';
-import { CalendarOff, ChevronDown, ChevronRight, Plus, Utensils } from 'lucide-react';
-import { useState } from 'react';
+import { lessonsOn, splitFreePeriods, toIsoDate, type Timetable } from '@study/core';
+import { ChevronRight, Plus, Sparkles, Trash2, Utensils } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { TimetableGrid } from '../components/TimetableGrid';
 import { formatAgendaDay, formatMinutes } from '../lib/format';
-import { blocksForDate, combinedPlan, examsWithPlans, learnedMinutesOn, type ExamWithPlan } from '../state/selectors';
+import { claudeBlocksFor, examsWithPlans, learnedMinutesOn, type PlanBlockView } from '../state/selectors';
 import { useMode } from '../lib/mode';
 import { useStore } from '../state/store';
 
 const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 const AGENDA_DAYS = 14;
-
-/** Auswahl pro Tag: Normal, weniger Zeit oder Ausfall. Der Plan rechnet danach neu. */
-const CAPACITY_OPTIONS = [
-  { value: 120, label: 'Bis 2 h' },
-  { value: 60, label: 'Bis 1 h' },
-  { value: 30, label: 'Bis 30 min' },
-  { value: 0, label: 'Fällt aus' },
-];
 
 function schoolInfo(tt: Timetable, date: string) {
   const lessons = lessonsOn(tt, date);
@@ -36,34 +27,26 @@ const dayParts = (iso: string) => {
   };
 };
 
-/** Eine Karte pro Tag: Lernzeit gegen Kapazität, Fächer in Farbe, Schule und Freistunden, Ausfall einstellbar. */
+/** Eine Karte pro Tag: Claudes Blöcke mit Fach, Minuten und Notiz, dazu Schule und Freistunden. Einzelne Blöcke lassen sich entfernen. */
 function DayCard({
-  day,
+  date,
   todayIso,
   blocks,
   school,
-  onSet,
+  onRemove,
 }: {
-  day: PlanDay;
+  date: string;
   todayIso: string;
-  blocks: { item: ExamWithPlan; minutes: number; kind: 'study' | 'review' }[];
+  blocks: PlanBlockView[];
   school: { until: string; free: number; lunch: boolean } | null;
-  onSet: (capacityMin: number | null) => void;
+  onRemove: (id: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const { dow, dom, month } = dayParts(day.date);
-  const dropped = day.overridden && day.capacityMin === 0;
-  const off = dropped || (!day.overridden && day.free);
-  const scale = Math.max(day.capacityMin, day.totalMin, 1);
-  const options = [
-    { value: null as number | null, label: day.free ? 'Lernfrei' : 'Normal' },
-    ...CAPACITY_OPTIONS,
-    ...(day.overridden && !CAPACITY_OPTIONS.some((o) => o.value === day.capacityMin) ? [{ value: day.capacityMin, label: `Bis ${formatMinutes(day.capacityMin)}` }] : []),
-  ];
-  const current = day.overridden ? day.capacityMin : null;
+  const { dow, dom, month } = dayParts(date);
+  const total = blocks.reduce((s, b) => s + b.minutes, 0);
+  const scale = Math.max(total, 120);
 
   return (
-    <article className={`day-card${day.date === todayIso ? ' today' : ''}${off ? ' off' : ''}`}>
+    <article className={`day-card${date === todayIso ? ' today' : ''}${blocks.length === 0 ? ' off' : ''}`}>
       <header className="day-head">
         <div className="day-date" aria-hidden="true">
           <span>{dow}</span>
@@ -71,7 +54,7 @@ function DayCard({
           <small>{month}</small>
         </div>
         <div className="day-title">
-          <strong>{formatAgendaDay(day.date, todayIso)}</strong>
+          <strong>{formatAgendaDay(date, todayIso)}</strong>
           <span className="hint">
             {school ? `Schule bis ${school.until}` : 'Kein Unterricht'}
             {school && school.free > 0 ? ` · ${school.free} ${school.free === 1 ? 'Freistunde' : 'Freistunden'}` : ''}
@@ -84,67 +67,34 @@ function DayCard({
           </span>
         </div>
         <div className="day-total">
-          <b>{dropped || day.totalMin === 0 ? '–' : formatMinutes(day.totalMin)}</b>
-          <small>{dropped ? 'fällt aus' : day.free && !day.overridden ? 'lernfrei' : `von ${formatMinutes(day.capacityMin)}`}</small>
+          <b>{total === 0 ? '–' : formatMinutes(total)}</b>
+          <small>{total === 0 ? 'nichts geplant' : 'geplant'}</small>
         </div>
       </header>
 
       <div className="day-bar" aria-hidden="true">
         {blocks.map((b) => (
-          <i key={b.item.exam.id} style={{ width: `${(b.minutes / scale) * 100}%`, background: b.item.subject.color }} />
+          <i key={b.id} style={{ width: `${(b.minutes / scale) * 100}%`, background: b.subject.color }} />
         ))}
       </div>
 
       <ul className="day-blocks">
-        {blocks.length === 0 && (
-          <li className="hint">
-            {dropped ? (
-              <>
-                <CalendarOff size={13} aria-hidden="true" style={{ verticalAlign: '-2px' }} /> Dieser Tag fällt aus, die Zeit steckt in den anderen Tagen.
-              </>
-            ) : day.free && !day.overridden ? (
-              'Lernfreier Tag zum Erholen.'
-            ) : (
-              'Nichts geplant.'
-            )}
-          </li>
-        )}
+        {blocks.length === 0 && <li className="hint">Heute steht kein Lernblock in Claudes Plan.</li>}
         {blocks.map((b) => (
-          <li key={b.item.exam.id} style={{ ['--c' as string]: b.item.subject.color }}>
-            <i className="dot" style={{ background: b.item.subject.color }} />
+          <li key={b.id} style={{ ['--c' as string]: b.subject.color }}>
+            <i className="dot" style={{ background: b.subject.color }} />
             <span>
-              {b.item.subject.name}
-              {b.kind === 'review' && <em>Wiederholen</em>}
+              {b.subject.name}
+              {b.exam && <em>{b.exam.title || 'Klausur'}</em>}
+              {b.note && <span className="hint day-note">{b.note}</span>}
             </span>
             <b>{formatMinutes(b.minutes)}</b>
+            <button type="button" className="btn btn-ghost btn-icon" aria-label={`${b.subject.name} aus dem Plan entfernen`} onClick={() => onRemove(b.id)}>
+              <Trash2 size={15} aria-hidden="true" />
+            </button>
           </li>
         ))}
       </ul>
-
-      <footer className="day-foot">
-        {day.overLimit && <span className="tag warn">über Limit</span>}
-        <button type="button" className="day-adjust" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {options.find((o) => o.value === current)?.label ?? 'Normal'} · Anpassen
-          <ChevronDown size={14} aria-hidden="true" style={{ transform: open ? 'rotate(180deg)' : undefined }} />
-        </button>
-      </footer>
-      {open && (
-        <div className="day-chips" role="group" aria-label={`Lernzeit am ${formatAgendaDay(day.date, todayIso)}`}>
-          {options.map((o) => (
-            <button
-              key={String(o.value)}
-              type="button"
-              aria-pressed={o.value === current}
-              onClick={() => {
-                onSet(o.value);
-                setOpen(false);
-              }}
-            >
-              {o.label}
-            </button>
-          ))}
-        </div>
-      )}
     </article>
   );
 }
@@ -155,7 +105,6 @@ export function Plan() {
   const today = new Date();
   const todayIso = toIsoDate(today);
   const list = examsWithPlans(state, today);
-  const plan = combinedPlan(state, list, today);
 
   const monday = new Date(today);
   monday.setDate(today.getDate() - ((today.getDay() + 6) % 7));
@@ -163,7 +112,7 @@ export function Plan() {
     const d = new Date(monday);
     d.setDate(monday.getDate() + i);
     const iso = toIsoDate(d);
-    const blocks = blocksForDate(plan, list, iso);
+    const blocks = claudeBlocksFor(state, iso);
     return {
       label,
       iso,
@@ -177,10 +126,13 @@ export function Plan() {
   const total = week.reduce((s, w) => s + w.planned, 0);
 
   const upcoming = list.filter((x) => x.plan.daysLeft >= 0).length;
-  const agenda = plan.days.slice(0, AGENDA_DAYS);
-  const shortfalls = Object.entries(plan.shortfall)
-    .map(([examId, minutes]) => ({ item: list.find((x) => x.exam.id === examId), minutes }))
-    .filter((x) => x.item);
+  // Nächste Tage: heute und jeder Tag mit Claudes Blöcken in den nächsten AGENDA_DAYS Tagen
+  const agenda = Array.from({ length: AGENDA_DAYS }, (_, i) => {
+    const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);
+    const date = toIsoDate(d);
+    return { date, blocks: claudeBlocksFor(state, date) };
+  }).filter((d) => d.blocks.length > 0 || d.date === todayIso);
+  const hasPlan = state.claudePlan.some((b) => b.date >= todayIso);
 
   return (
     <div className="stack" style={{ gap: 22 }}>
@@ -196,14 +148,21 @@ export function Plan() {
         </div>
       </div>
 
-      {shortfalls.map(({ item, minutes }) => (
-        <p key={item!.exam.id} className="notice" role="status">
-          Für {item!.exam.title || item!.subject.name} fehlen im Plan noch {formatMinutes(minutes)}.{' '}
-          {isUni
-            ? 'Erhöhe das Tageslimit in den Einstellungen, senke die Gesamtzeit der Prüfung oder starte früher.'
-            : 'Gib mehr Tage frei (zum Beispiel „Bis 2 h“), senke die Gesamtzeit oder starte früher.'}
-        </p>
-      ))}
+      {!hasPlan && (
+        <div className="card stack">
+          <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+            <Sparkles size={18} aria-hidden="true" />
+            <h2>Claude schreibt deinen Plan</h2>
+          </div>
+          <p className="muted">
+            Die App verteilt die Lernzeit nicht mehr von selbst. Du besprichst den Plan mit Claude (Lernzeit, Lerntage, was dran ist), und Claude trägt ihn hier ein.
+            Die App liefert nur den Vorschlag mit Priorität und Gesamtzeit, den Claude danebenlegt.
+          </p>
+          <Link className="btn" to="/einstellungen">
+            Claude verbinden
+          </Link>
+        </div>
+      )}
 
       <div className="card">
         <div
@@ -216,7 +175,7 @@ export function Plan() {
               <div className="wk-bars">
                 <div className="wk-plan" style={{ height: `${(w.planned / max) * 100}%` }}>
                   {w.blocks.map((b) => (
-                    <i key={b.item.exam.id} style={{ flexGrow: b.minutes, background: b.item.subject.color }} />
+                    <i key={b.id} style={{ flexGrow: b.minutes, background: b.subject.color }} />
                   ))}
                 </div>
                 <div className="wk-learned" style={{ height: `${(w.learned / max) * 100}%` }} />
@@ -240,26 +199,20 @@ export function Plan() {
       <section className="stack">
         <div className="between">
           <h2>Nächste Tage</h2>
-          <span className="hint">Tippe „Anpassen“, der Plan rechnet neu</span>
+          <span className="hint">Plan von Claude, Änderungen besprichst du mit ihm</span>
         </div>
-        {agenda.length === 0 ? (
-          <div className="card empty">
-            <p className="muted">Sobald {isUni ? 'eine Prüfung' : 'eine Klausur'} ansteht, verteilt die App die Lernzeit auf die Tage.</p>
-          </div>
-        ) : (
-          <div className="days">
-            {agenda.map((day) => (
-              <DayCard
-                key={day.date}
-                day={day}
-                todayIso={todayIso}
-                blocks={blocksForDate(plan, list, day.date)}
-                school={state.timetable ? schoolInfo(state.timetable, day.date) : null}
-                onSet={(capacityMin) => dispatch({ type: 'setDayOverride', date: day.date, capacityMin })}
-              />
-            ))}
-          </div>
-        )}
+        <div className="days">
+          {agenda.map((day) => (
+            <DayCard
+              key={day.date}
+              date={day.date}
+              todayIso={todayIso}
+              blocks={day.blocks}
+              school={state.timetable ? schoolInfo(state.timetable, day.date) : null}
+              onRemove={(id) => dispatch({ type: 'removeClaudeBlock', id })}
+            />
+          ))}
+        </div>
       </section>
 
       {isUni ? (

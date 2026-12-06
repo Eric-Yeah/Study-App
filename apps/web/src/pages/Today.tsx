@@ -1,4 +1,4 @@
-import { parseLocal, sessionLength, toIsoDate } from '@study/core';
+import { sessionLength, toIsoDate } from '@study/core';
 import { Check, ChevronRight, Play, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -15,7 +15,7 @@ import { StudyDay } from '../components/today/StudyDay';
 import { useMode } from '../lib/mode';
 import { formatDateLong, formatDateShort, formatDays, formatMinutes, uid } from '../lib/format';
 import { minutesBySubject, nextUpFor, openTasksFor } from '../state/daily';
-import { blocksForDate, combinedPlan, examsWithPlans, learnedMinutesOn, upcoming } from '../state/selectors';
+import { claudeBlocksFor, examsWithPlans, learnedMinutesOn, upcoming } from '../state/selectors';
 import { useStore } from '../state/store';
 import { useTimer } from '../timer/TimerProvider';
 
@@ -28,30 +28,18 @@ export function Today() {
   const today = new Date();
   const iso = toIsoDate(today);
   const list = examsWithPlans(state, today);
-  const cplan = combinedPlan(state, list, today);
-  const blocks = blocksForDate(cplan, list, iso);
-  const todayOverride = state.dayOverrides.find((o) => o.date === iso);
-  const droppedToday = todayOverride?.capacityMin === 0;
+  const blocks = claudeBlocksFor(state, iso);
+  const hasFuturePlan = state.claudePlan.some((b) => b.date > iso);
   const goal = blocks.reduce((s, b) => s + b.minutes, 0);
   const learned = learnedMinutesOn(state.sessions, iso);
   const nextExam = upcoming(list)[0];
   const tasks = state.tasks.filter((t) => t.date === iso);
   const overdue = openTasksFor(state, iso).filter((t) => t.date < iso);
   const subjectName = (id: string | null) => state.subjects.find((s) => s.id === id)?.name;
-  const nextStart = upcoming(list)
-    .filter((x) => x.plan.hasPlan && x.plan.totalHours.value > 0)
-    .map((x) => {
-      const d = parseLocal(x.exam.date);
-      d.setDate(d.getDate() - x.plan.startDays.value);
-      return { item: x, date: d };
-    })
-    .filter((x) => toIsoDate(x.date) > iso)
-    .sort((a, b) => a.date.getTime() - b.date.getTime())[0];
-
   // Das, was jetzt dran ist, und der Ein-Tipp-Start für die geplanten Blöcke
-  const { next, slot } = nextUpFor(state, today, { list, blocks });
+  const { next, slot } = nextUpFor(state, today, { blocks });
   const learnedBySubject = minutesBySubject(state, iso);
-  const plannedBySubject = blocks.reduce<Record<string, number>>((m, b) => ({ ...m, [b.item.subject.id]: (m[b.item.subject.id] ?? 0) + b.minutes }), {});
+  const plannedBySubject = blocks.reduce<Record<string, number>>((m, b) => ({ ...m, [b.subject.id]: (m[b.subject.id] ?? 0) + b.minutes }), {});
   const startBlock = (subjectId: string) => {
     const remaining = (plannedBySubject[subjectId] ?? 0) - (learnedBySubject[subjectId] ?? 0);
     if (timer.state.status === 'idle') timer.startWith({ subjectId, minutes: sessionLength(state.timer.focusMin, remaining > 0 ? remaining : null, slot) });
@@ -90,7 +78,7 @@ export function Today() {
         </div>
       </div>
 
-      <NextUpCard list={list} next={next} slot={slot} />
+      <NextUpCard next={next} slot={slot} />
 
       {[5, 6, 0, 1].includes(today.getDay()) && (
         <Link to={today.getDay() === 1 ? '/rueckblick?zurueck=1' : '/rueckblick'} className="card review-teaser">
@@ -115,26 +103,16 @@ export function Today() {
           </div>
           <p className="hint">
             {goal === 0
-              ? nextStart
-                ? `Heute steht kein Lernblock an. ${nextStart.item.subject.name} startet am ${formatDateLong(nextStart.date)}.`
+              ? hasFuturePlan
+                ? 'Heute steht kein Lernblock in Claudes Plan.'
                 : list.length === 0
-                  ? `Heute ist nichts geplant. Lege ${isUni ? 'eine Prüfung' : 'eine Klausur'} an, dann verteilt die App die Lernzeit.`
-                  : 'Heute steht kein Lernblock an.'
+                  ? `Heute ist nichts geplant. Lege ${isUni ? 'eine Prüfung' : 'eine Klausur'} an und besprich den Plan mit Claude.`
+                  : 'Noch kein Plan. Besprich ihn mit Claude, sobald die Verbindung steht (Einstellungen → Claude).'
               : learned >= goal
                 ? 'Tagesziel erreicht.'
                 : `Noch ${formatMinutes(goal - learned)} bis zum Tagesziel.`}
           </p>
           <StreakRow />
-          {list.length > 0 && (
-            <button
-              type="button"
-              className="link-btn"
-              style={{ alignSelf: 'flex-start' }}
-              onClick={() => dispatch({ type: 'setDayOverride', date: iso, capacityMin: droppedToday ? null : 0 })}
-            >
-              {droppedToday ? 'Heute doch lernen' : 'Heute fällt aus, Plan anpassen'}
-            </button>
-          )}
         </div>
 
         <div className="stack">
@@ -158,7 +136,7 @@ export function Today() {
           ) : (
             <div className="card stack">
               <h2>{terms.noExam}</h2>
-              <p className="muted">Trag deine nächste {terms.exam} ein, dann schlägt die App Vorlauf und Lernzeit vor.</p>
+              <p className="muted">Trag deine nächste {terms.exam} ein, dann kannst du den Plan mit Claude besprechen.</p>
               <Link className="btn" to="/klausur/neu">
                 <Plus size={18} aria-hidden="true" /> {terms.newExam}
               </Link>
@@ -190,14 +168,14 @@ export function Today() {
       {blocks.length > 0 && (
         <div className="card stack">
           <h2>Heute geplant</h2>
-          {blocks.map(({ item, minutes }) => {
-            const done = (learnedBySubject[item.subject.id] ?? 0) >= (plannedBySubject[item.subject.id] ?? 0);
+          {blocks.map(({ id, subject, exam, note, minutes }) => {
+            const done = (learnedBySubject[subject.id] ?? 0) >= (plannedBySubject[subject.id] ?? 0);
             return (
-              <button key={item.exam.id} type="button" className="plan-row" onClick={() => startBlock(item.subject.id)} aria-label={`${item.subject.name} lernen, ${formatMinutes(minutes)} geplant`}>
+              <button key={id} type="button" className="plan-row" onClick={() => startBlock(subject.id)} aria-label={`${subject.name} lernen, ${formatMinutes(minutes)} geplant`}>
                 <span className="row" style={{ gap: 10, minWidth: 0 }}>
-                  <span className="dot" style={{ background: item.subject.color }} />
+                  <span className="dot" style={{ background: subject.color }} />
                   <span className={`plan-row-name${done ? ' done-text' : ''}`}>
-                    {item.subject.name}: {item.exam.title || terms.exam}
+                    {subject.name}: {note || exam?.title || terms.exam}
                   </span>
                 </span>
                 <span className="row" style={{ gap: 10, flex: 'none' }}>

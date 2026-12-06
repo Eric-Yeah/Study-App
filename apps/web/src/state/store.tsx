@@ -1,4 +1,5 @@
 import { CONFIG, emptyPlan, emptyStudyProfile, type AppMode, type Deadline, type ModuleResult, type StudyEvent, type StudyProfile, type HomeworkSnapshot, type AbsenceReport, pendingAccess, type AccountAccess, type StyleRecord, type AbiturPlan, emptyGradeSettings, type GradeEntry, type GradeSettings, type ExamReview, type PracticeRecord, type SubjectRubric, type Flashcard, type Quarter, type Exam, type PlanSettings, type Role, type Stage, type Subject, type SubstitutionEntry, type Timetable, type Effort, type Legibility, type WorksheetSummary } from '@study/core';
+import type { ClaudeBlock } from '@study/core';
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { SplashScreen } from '../components/SplashScreen';
 import { loadRemote, persist, pickRemote, subscribeChanges, type RemoteData } from './remote';
@@ -120,6 +121,8 @@ export interface AppState {
   checkins: Checkin[];
   fitness: FitnessDay[];
   dayOverrides: DayOverride[];
+  /** Claudes Lernplan (Blöcke je Tag und Fach), schreibt Claude über die Function claude-mcp, die App liest und kann einzelne Blöcke entfernen */
+  claudePlan: ClaudeBlock[];
   topics: Topic[];
   /** Zuletzt aus Lanis gelesen (Import), mit Zeitpunkt */
   timetable: Timetable | null;
@@ -169,6 +172,7 @@ export const initialState: AppState = {
   checkins: [],
   fitness: [],
   dayOverrides: [],
+  claudePlan: [],
   topics: [],
   timetable: null,
   timetableAt: null,
@@ -209,6 +213,7 @@ export type Action =
   | { type: 'setCheckin'; checkin: Checkin }
   | { type: 'setFitness'; fitness: FitnessDay[] }
   | { type: 'setDayOverride'; date: string; capacityMin: number | null }
+  | { type: 'removeClaudeBlock'; id: string }
   | { type: 'setTimetable'; timetable: Timetable; at: string }
   | { type: 'setSubstitutions'; substitutions: SubstitutionEntry[]; at: string }
   | { type: 'setAbsences'; absences: AbsenceReport; at: string }
@@ -268,6 +273,7 @@ export function reducer(state: AppState, action: Action): AppState {
         ...state,
         subjects: state.subjects.filter((s) => s.id !== action.id),
         exams: state.exams.filter((e) => e.subjectId !== action.id),
+        claudePlan: state.claudePlan.filter((b) => b.subjectId !== action.id),
         rubrics: state.rubrics.filter((r) => r.subjectId !== action.id),
         grades: state.grades.filter((g) => g.subjectId !== action.id),
         practiceExams: state.practiceExams.map((p) => (p.subjectId === action.id ? { ...p, subjectId: null } : p)),
@@ -317,6 +323,8 @@ export function reducer(state: AppState, action: Action): AppState {
           ...(action.capacityMin === null ? [] : [{ date: action.date, capacityMin: action.capacityMin }]),
         ].sort((a, b) => a.date.localeCompare(b.date)),
       };
+    case 'removeClaudeBlock':
+      return { ...state, claudePlan: state.claudePlan.filter((b) => b.id !== action.id) };
     case 'setTimetable':
       return { ...state, timetable: action.timetable, timetableAt: action.at };
     case 'setSubstitutions':

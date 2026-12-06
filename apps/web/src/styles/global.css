@@ -1127,6 +1127,15 @@ select.input.agenda-select {
   padding: 1px 7px;
   border-radius: 999px;
 }
+.day-note {
+  display: block;
+  margin-top: 2px;
+  white-space: normal;
+}
+.day-blocks li .btn-icon {
+  flex: none;
+  padding: 4px;
+}
 .day-foot {
   display: flex;
   align-items: center;

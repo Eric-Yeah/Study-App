@@ -46,7 +46,7 @@ export function isBundleId(v: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9._-]{1,150}$/.test(v) && v.includes('.');
 }
 
-const norm = (s: string) => s.normalize('NFKC').toLocaleLowerCase('de-DE').replace(/\.app$/, '').trim();
+const norm = (s: string) => s.normalize('NFKC').trim().toLocaleLowerCase('de-DE').replace(/\.app$/, '').trim();
 
 /** Standardeinstellungen: aus, sanfte Stufe, keine Apps. */
 export function defaultFocusBlock(limits: Pick<FocusBlockLimits, 'waitSeconds'>): FocusBlockSettings {

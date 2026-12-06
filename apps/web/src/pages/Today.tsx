@@ -175,7 +175,8 @@ export function Today() {
                 <span className="row" style={{ gap: 10, minWidth: 0 }}>
                   <span className="dot" style={{ background: subject.color }} />
                   <span className={`plan-row-name${done ? ' done-text' : ''}`}>
-                    {subject.name}: {note || exam?.title || terms.exam}
+                    <span>{subject.name}</span>
+                    <small>{note || exam?.title || terms.exam}</small>
                   </span>
                 </span>
                 <span className="row" style={{ gap: 10, flex: 'none' }}>

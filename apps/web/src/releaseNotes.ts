@@ -12,6 +12,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '2026.12.06.5',
+    date: '6. Dezember 2026',
+    items: [
+      { icon: '🧹', title: 'Plan übersichtlicher', text: 'Im Plan stehen die Blöcke eines Tages jetzt nach Fach gruppiert: das Fach einmal als Überschrift mit der Summe, darunter jede Aufgabe mit Minuten und kurzer Notiz. Auf Heute zeigt „Heute geplant“ das Fach groß und die Notiz klein darunter. Claude bekommt die Vorgabe, Notizen kurz zu halten.' },
+    ],
+  },
+  {
     version: '2026.12.06.4',
     date: '6. Dezember 2026',
     items: [

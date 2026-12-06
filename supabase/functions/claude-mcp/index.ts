@@ -843,7 +843,7 @@ const TOOLS: Tool[] = [
     name: 'set_plan_days',
     write: true,
     description:
-      `Lernplan schreiben: setzt für jeden genannten Tag die Blöcke (ersetzt den Tag komplett, nicht genannte Tage bleiben unverändert; leere blocks leeren den Tag). Ein Block = Fach, Minuten (Vielfaches von ${C.minutes.step}, ${C.minutes.min} bis ${C.minutes.max}), optional Klausur und Notiz („Integrale üben, Aufgaben 5 bis 8“). Keine Uhrzeiten. Nur heute und später, höchstens ${C.maxDaysPerCall} Tage, ${C.maxBlocksPerDay} Blöcke je Tag.` + CONFIRM,
+      `Lernplan schreiben: setzt für jeden genannten Tag die Blöcke (ersetzt den Tag komplett, nicht genannte Tage bleiben unverändert; leere blocks leeren den Tag). Ein Block = Fach, Minuten (Vielfaches von ${C.minutes.step}, ${C.minutes.min} bis ${C.minutes.max}), optional Klausur und Notiz („Integrale üben, Aufgaben 5 bis 8“). Keine Uhrzeiten. Übersicht: je Fach und Tag möglichst EIN Block, mehrere nur bei klar getrennten Aufgaben; die Notiz kurz halten (ein Satz, höchstens etwa 80 Zeichen, nur Thema und Aufgaben-Nummern), Erklärungen gehören in den Chat. Nur heute und später, höchstens ${C.maxDaysPerCall} Tage, ${C.maxBlocksPerDay} Blöcke je Tag.` + CONFIRM,
     inputSchema: {
       type: 'object',
       properties: {
@@ -861,7 +861,7 @@ const TOOLS: Tool[] = [
                     subjectId: { type: 'string', description: 'Id aus get_subjects' },
                     minutes: { type: 'integer' },
                     examId: { type: 'string', description: 'optional: Id aus get_exams (für den Realitätscheck der Klausur)' },
-                    note: { type: 'string', description: `was zu tun ist, höchstens ${C.noteMax} Zeichen` },
+                    note: { type: 'string', description: `was zu tun ist, kurz (ein Satz, etwa 80 Zeichen, hart begrenzt auf ${C.noteMax})` },
                   },
                   required: ['subjectId', 'minutes'],
                   additionalProperties: false,
@@ -973,7 +973,7 @@ const INSTRUCTIONS = [
   'PLANEN (so läuft es immer): 1) Lies die Lage (overview, get_exams, get_plan, get_sessions, get_schedule für Schulschluss und Freistunden, bei Bedarf get_tasks, get_notes, get_grades). 2) Frage nach, was du nicht weißt (wie viel Zeit hat Eric wirklich, welche Tage, was ist ihm wichtig). 3) Mach DEINEN EIGENEN Plan: Minuten je Tag und Fach mit einer Notiz, was zu tun ist, realistisch zu Stundenplan, Energie und bisherigem Lernstand, nach Erics Wünschen. 4) ERST DANACH rufst du `get_app_suggestion` auf und sagst Eric, was die App vorschlägt und wo sie von dir abweicht. Der Vorschlag der App ist NACHRANGIG: hinterfrage ihn kritisch (Gesamtzeit zu hoch oder zu niedrig? Gleichverteilung statt Rhythmus? kennt keinen Alltag und keine Energie?), er ersetzt nie deinen Plan. Sagt Eric, er braucht weniger Zeit, gilt das. Rufe den Vorschlag nicht vorher und nicht zur Orientierung ab. 5) Eric sagt, welcher Plan gilt oder was geändert wird. 6) Erst nach seinem ausdrücklichen Ja schreibst du.',
   'SCHREIBEN (set_plan_days, clear_plan, set_plan_frame, change_tasks, change_exam, change_topics, change_subject): NUR wenn Eric es ausdrücklich verlangt oder bestätigt hat („trag das ein“, „ja, mach das“), nachdem du ihm die konkrete Änderung in Worten genannt hast. Nie auf eigene Initiative, nie aus Annahmen. Ein Auftrag pro bestätigter Änderung, nicht doppelt senden. Fasse danach kurz zusammen, was du eingetragen hast.',
   'Anders als bei Overload wird hier SOFORT geschrieben, nicht vorgemerkt: Eric sieht es gleich im Plan und kann jede Änderung 14 Tage lang unter Einstellungen → Claude zurücknehmen. Sag „eingetragen“, wenn das Werkzeug `saved: true` meldet, sonst nicht.',
-  'Plan: Ein Block hat Fach, Minuten (Vielfaches von 5) und eine Notiz, keine Uhrzeiten. `set_plan_days` ersetzt jeden genannten Tag komplett; nicht genannte Tage bleiben, ein Tag ohne Block gilt als lernfrei. Vergangene Tage lassen sich nicht ändern. Plane Wiederholung und Pausen ein und nimm lieber weniger, dafür sicher machbare Tage. Der Planrahmen (set_plan_frame) steuert nur den Vorschlag der App.',
+  'Plan: Ein Block hat Fach, Minuten (Vielfaches von 5) und eine Notiz, keine Uhrzeiten. `set_plan_days` ersetzt jeden genannten Tag komplett; nicht genannte Tage bleiben, ein Tag ohne Block gilt als lernfrei. Vergangene Tage lassen sich nicht ändern. Halte den Plan übersichtlich: je Fach und Tag möglichst ein Block, Notizen kurz (ein Satz, etwa 80 Zeichen), Details gehören in den Chat, nicht in die App. Plane Wiederholung und Pausen ein und nimm lieber weniger, dafür sicher machbare Tage. Der Planrahmen (set_plan_frame) steuert nur den Vorschlag der App.',
   'Fächer: Nutze nur Ids aus get_subjects (je nach Modus Schule oder Studium). Klausuren aus Lanis haben einen Termin der Schule; verschiebst du ihn, gilt Erics Termin vor Lanis. Bewusst NICHT möglich: Klausuren anlegen oder löschen, Fächer anlegen oder löschen, Karteikarten, Korrekturen, Konto und Einstellungen.',
   'Keine Gesundheits- oder Diagnoseratschläge; Energie und Schlaf aus overview nur als Hinweis auf Erholung benutzen.',
 ].join('\n');

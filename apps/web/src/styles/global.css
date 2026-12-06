@@ -4022,6 +4022,42 @@ a.chip {
   justify-content: center;
   gap: 8px;
 }
+/* Pause nach dem Fokus: kleiner Umschalter unter dem Ring statt einer weiteren Chip-Zeile */
+.break-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+.break-seg {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border: var(--bw) solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+}
+.break-seg button {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 14px;
+  color: inherit;
+  cursor: pointer;
+}
+.break-seg button small {
+  font-size: 12px;
+  opacity: 0.7;
+}
+.break-seg button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
 /* Tastenkürzel nur dort erwähnen, wo eine Tastatur wahrscheinlich ist (nicht am Handy) */
 @media (max-width: 767px) and (pointer: coarse) {
   .kbd-hint {

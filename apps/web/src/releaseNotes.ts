@@ -12,6 +12,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '2026.12.06.2',
+    date: '6. Dezember 2026',
+    items: [
+      { icon: '⏱️', title: 'Pausenwahl aufgeräumt', text: 'Die Wahl der Pause ist jetzt ein kleiner Umschalter „Kurz | Lang“ direkt unter dem Timer, statt einer weiteren Reihe Chips. Die Anzeige oben rechts ist weg.' },
+    ],
+  },
+  {
     version: '2026.12.06.1',
     date: '6. Dezember 2026',
     items: [

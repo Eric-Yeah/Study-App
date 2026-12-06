@@ -60,7 +60,6 @@ export function Focus() {
       <div className="card stack focus-card">
         <div className="between" style={{ width: '100%' }}>
           <h1 style={{ fontSize: 24 }}>Fokus</h1>
-          <span className="muted">{onBreak ? 'Pause' : `Danach: ${breakKind === 'long' ? 'lange' : 'kurze'} Pause`}</span>
         </div>
         <div className="row focus-chips" role="group" aria-label="Fach">
           {subjects.map((s) => (
@@ -79,22 +78,25 @@ export function Focus() {
             ))}
           </div>
         )}
-        {canPickBreak && (
-          <div className="row focus-chips" role="group" aria-label={onBreak ? 'Art der Pause' : 'Pause danach'}>
-            <span className="muted">{onBreak ? 'Diese Pause:' : 'Pause danach:'}</span>
-            {(['short', 'long'] as const).map((k) => (
-              <button key={k} type="button" className="chip" aria-pressed={breakKind === k} onClick={() => timer.setBreak(k)}>
-                {k === 'short' ? `Kurz · ${state.timer.shortBreakMin} min` : `Lang · ${state.timer.longBreakMin} min`}
-              </button>
-            ))}
-          </div>
-        )}
         <ProgressRing progress={timer.progress} size={260}>
           <span className="big-num" style={{ fontSize: 56 }} aria-live="off">
             {formatClock(timer.remainingMs)}
           </span>
           <span className="muted">{PHASE_LABELS[t.phase]}</span>
         </ProgressRing>
+        {canPickBreak && (
+          <div className="break-pick" role="group" aria-label={onBreak ? 'Art der Pause' : 'Pause danach'}>
+            <span className="muted">{onBreak ? 'Diese Pause' : 'Danach'}</span>
+            <div className="break-seg">
+              {(['short', 'long'] as const).map((k) => (
+                <button key={k} type="button" aria-pressed={breakKind === k} onClick={() => timer.setBreak(k)}>
+                  {k === 'short' ? 'Kurz' : 'Lang'}
+                  <small>{k === 'short' ? state.timer.shortBreakMin : state.timer.longBreakMin} min</small>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="row" style={{ justifyContent: 'center' }}>
           <button type="button" className="btn btn-icon" aria-label="Zurücksetzen" onClick={timer.reset}>
             <RotateCcw size={18} aria-hidden="true" />
@@ -151,7 +153,7 @@ export function Focus() {
             format={(v) => `${v} min`}
             onChange={(longBreakMin) => dispatch({ type: 'setTimer', timer: { longBreakMin } })}
           />
-          <p className="hint">Neue Längen gelten ab der nächsten Phase. Ob nach einer Konzentrationsphase eine kurze oder lange Pause kommt, wählst du selbst oben.</p>
+          <p className="hint">Neue Längen gelten ab der nächsten Phase.</p>
         </div>
       </div>
     </div>

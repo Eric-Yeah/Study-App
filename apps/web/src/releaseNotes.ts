@@ -12,6 +12,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '2026.12.06.3',
+    date: '6. Dezember 2026',
+    items: [
+      { icon: '⏱️', title: 'Pausenwahl mittig', text: 'Der Umschalter „Kurz | Lang“ sitzt jetzt genau in der Mitte unter der Uhr, die Beschriftung steht klein darüber.' },
+    ],
+  },
+  {
     version: '2026.12.06.2',
     date: '6. Dezember 2026',
     items: [

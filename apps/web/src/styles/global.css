@@ -4025,9 +4025,10 @@ a.chip {
 /* Pause nach dem Fokus: kleiner Umschalter unter dem Ring statt einer weiteren Chip-Zeile */
 .break-pick {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 10px;
-  font-size: 14px;
+  gap: 6px;
+  font-size: 13px;
 }
 .break-seg {
   display: inline-flex;

@@ -1,5 +1,6 @@
 import { lessonsOn, splitFreePeriods, toIsoDate, type Timetable } from '@study/core';
-import { ChevronRight, Plus, Sparkles, Trash2, Utensils } from 'lucide-react';
+import { ChevronDown, ChevronRight, Plus, Sparkles, Trash2, Utensils } from 'lucide-react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { TimetableGrid } from '../components/TimetableGrid';
 import { formatAgendaDay, formatMinutes } from '../lib/format';
@@ -42,12 +43,26 @@ function DayCard({
   onRemove: (id: string) => void;
 }) {
   const { dow, dom, month } = dayParts(date);
+  const [open, setOpen] = useState(false);
   const total = blocks.reduce((s, b) => s + b.minutes, 0);
   const scale = Math.max(total, 120);
+  // Pro Fach zusammenfassen, in der Reihenfolge des ersten Blocks. Die Klausur nur nennen, wenn ihr Titel mehr sagt als das Fach.
+  const groups: { subject: PlanBlockView['subject']; exam: string | null; minutes: number; blocks: PlanBlockView[] }[] = [];
+  for (const b of blocks) {
+    let g = groups.find((x) => x.subject.id === b.subject.id);
+    if (!g) {
+      g = { subject: b.subject, exam: null, minutes: 0, blocks: [] };
+      groups.push(g);
+    }
+    g.blocks.push(b);
+    g.minutes += b.minutes;
+    const title = b.exam?.title?.trim();
+    if (title && !g.exam && !title.toLowerCase().includes(b.subject.name.toLowerCase())) g.exam = title;
+  }
 
   return (
-    <article className={`day-card${date === todayIso ? ' today' : ''}${blocks.length === 0 ? ' off' : ''}`}>
-      <header className="day-head">
+    <article className={`day-card${date === todayIso ? ' today' : ''}${blocks.length === 0 ? ' off' : ''}${open ? ' open' : ''}`}>
+      <button type="button" className="day-head" aria-expanded={open} aria-controls={`day-${date}`} disabled={blocks.length === 0} onClick={() => setOpen((o) => !o)}>
         <div className="day-date" aria-hidden="true">
           <span>{dow}</span>
           <b>{dom}</b>
@@ -70,7 +85,8 @@ function DayCard({
           <b>{total === 0 ? '–' : formatMinutes(total)}</b>
           <small>{total === 0 ? 'nichts geplant' : 'geplant'}</small>
         </div>
-      </header>
+        {blocks.length > 0 && <ChevronDown className="day-chev" size={18} aria-hidden="true" />}
+      </button>
 
       <div className="day-bar" aria-hidden="true">
         {blocks.map((b) => (
@@ -78,23 +94,29 @@ function DayCard({
         ))}
       </div>
 
-      <ul className="day-blocks">
-        {blocks.length === 0 && <li className="hint">Heute steht kein Lernblock in Claudes Plan.</li>}
-        {blocks.map((b) => (
-          <li key={b.id} style={{ ['--c' as string]: b.subject.color }}>
-            <i className="dot" style={{ background: b.subject.color }} />
-            <span>
-              {b.subject.name}
-              {b.exam && <em>{b.exam.title || 'Klausur'}</em>}
-              {b.note && <span className="hint day-note">{b.note}</span>}
-            </span>
-            <b>{formatMinutes(b.minutes)}</b>
-            <button type="button" className="btn btn-ghost btn-icon" aria-label={`${b.subject.name} aus dem Plan entfernen`} onClick={() => onRemove(b.id)}>
-              <Trash2 size={15} aria-hidden="true" />
-            </button>
-          </li>
+      <div className="day-groups" id={`day-${date}`} hidden={!open}>
+        {groups.map((g) => (
+          <section key={g.subject.id} className="day-group" style={{ ['--c' as string]: g.subject.color }}>
+            <header>
+              <i className="dot" style={{ background: g.subject.color }} />
+              <strong>{g.subject.name}</strong>
+              {g.exam && <em>{g.exam}</em>}
+              <b>{formatMinutes(g.minutes)}</b>
+            </header>
+            <ul>
+              {g.blocks.map((b) => (
+                <li key={b.id}>
+                  <span className="day-min">{formatMinutes(b.minutes)}</span>
+                  <span className="day-note">{b.note || 'Lernen'}</span>
+                  <button type="button" className="btn btn-ghost btn-icon" aria-label={`${b.subject.name}, ${formatMinutes(b.minutes)}, aus dem Plan entfernen`} onClick={() => onRemove(b.id)}>
+                    <Trash2 size={14} aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
         ))}
-      </ul>
+      </div>
     </article>
   );
 }

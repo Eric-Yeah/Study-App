@@ -1,4 +1,4 @@
-import { AI_FEATURES, isDeadlineKind, isEventKind, isExamKind, readStudyProfile, type Deadline, type ModuleResult, type Scope, type StudyEvent, readHomework, type AbsenceReport, clampPoints, clampWeight, defaultWeight, isGradeKind, readGradeSettings, type GradeEntry, CONFIG, readAccess, type AccountAccess, readAbiturPlan, emptyPlan, sanitizeStyle, type StyleRecord, isLanguage, isQuarter, isLevel, readLessons, readPracticeContent, readPracticeMeta, readStoredGrading, readTeacherTasks, type ExamReview, type PracticeRecord, type SubjectRubric, toDifficulty, type Flashcard, type Effort, type Exam, Legibility, PlanSettings, Role, Stage, Subject, SubjectStatus, SubjectType, SubstitutionEntry, Timetable, WorksheetSummary } from '@study/core';
+import { AI_FEATURES, readClaudeBlocks, isDeadlineKind, isEventKind, isExamKind, readStudyProfile, type Deadline, type ModuleResult, type Scope, type StudyEvent, readHomework, type AbsenceReport, clampPoints, clampWeight, defaultWeight, isGradeKind, readGradeSettings, type GradeEntry, CONFIG, readAccess, type AccountAccess, readAbiturPlan, emptyPlan, sanitizeStyle, type StyleRecord, isLanguage, isQuarter, isLevel, readLessons, readPracticeContent, readPracticeMeta, readStoredGrading, readTeacherTasks, type ExamReview, type PracticeRecord, type SubjectRubric, toDifficulty, type Flashcard, type Effort, type Exam, Legibility, PlanSettings, Role, Stage, Subject, SubjectStatus, SubjectType, SubstitutionEntry, Timetable, WorksheetSummary } from '@study/core';
 import { supabase } from '../lib/supabase';
 import type { Action, AppState, Checkin, DayOverride, FitnessDay, FocusSession, LessonNote, Task, Topic } from './store';
 
@@ -9,7 +9,7 @@ import type { Action, AppState, Checkin, DayOverride, FitnessDay, FocusSession, 
 
 export type RemoteData = Pick<
   AppState,
-  'onboarded' | 'profile' | 'subjects' | 'exams' | 'plan' | 'timer' | 'sessions' | 'tasks' | 'checkins' | 'fitness' | 'dayOverrides' | 'topics' | 'timetable' | 'timetableAt' | 'substitutions' | 'substitutionsAt' | 'absences' | 'absencesAt' | 'homework' | 'homeworkAt' | 'notes' | 'cards' | 'examReviews' | 'rubrics' | 'practiceExams' | 'abiturPlan' | 'grades' | 'gradeSettings' | 'taskStyles' | 'account' | 'study' | 'results' | 'deadlines' | 'events'
+  'onboarded' | 'profile' | 'subjects' | 'exams' | 'plan' | 'timer' | 'sessions' | 'tasks' | 'checkins' | 'fitness' | 'dayOverrides' | 'topics' | 'timetable' | 'timetableAt' | 'substitutions' | 'substitutionsAt' | 'absences' | 'absencesAt' | 'claudePlan' | 'homework' | 'homeworkAt' | 'notes' | 'cards' | 'examReviews' | 'rubrics' | 'practiceExams' | 'abiturPlan' | 'grades' | 'gradeSettings' | 'taskStyles' | 'account' | 'study' | 'results' | 'deadlines' | 'events'
 >;
 
 function ok<T extends { error: { message: string } | null }>(res: T): T {
@@ -296,7 +296,7 @@ const SYNC_TABLES = [
   'profiles', 'subjects', 'exams', 'plan_settings', 'timer_settings', 'focus_sessions', 'tasks',
   'daily_checkins', 'day_overrides', 'exam_topics', 'lanis_snapshots', 'fitness_daily', 'lesson_notes', 'flashcards',
   'exam_reviews', 'subject_rubrics', 'practice_exams', 'abitur_plans', 'grades', 'grade_settings', 'task_styles', 'accounts',
-  'study_settings', 'module_results', 'deadlines', 'events',
+  'study_settings', 'module_results', 'deadlines', 'events', 'claude_plan_blocks',
 ] as const;
 
 /**
@@ -327,7 +327,7 @@ export async function loadRemote(
   defaults: RemoteData,
   local: AppState | null,
 ): Promise<{ data: RemoteData; imported: boolean }> {
-  const [p, s, e, pl, ts, f, k, ci, fi, ov, tp, ls, ln, fc, er, sr, pe, ap, ts2, acc, gr, gs, st, mr, dl, ev] = await Promise.all([
+  const [p, s, e, pl, ts, f, k, ci, fi, ov, tp, ls, ln, fc, er, sr, pe, ap, ts2, acc, gr, gs, st, mr, dl, ev, cb] = await Promise.all([
     supabase.from('profiles').select('*').eq('user_id', userId).maybeSingle(),
     supabase.from('subjects').select('*'),
     supabase.from('exams').select('*'),
@@ -359,6 +359,8 @@ export async function loadRemote(
     supabase.from('module_results').select('*').order('date'),
     supabase.from('deadlines').select('*').order('date'),
     supabase.from('events').select('*').order('created_at'),
+    // Claude-Anbindung (Migration 20261206): fehlt sie noch, startet die App trotzdem (ohne Claudes Plan)
+    supabase.from('claude_plan_blocks').select('*').gte('date', sinceDate()).order('date'),
   ]);
   for (const r of [p, s, e, pl, ts, f, k]) ok(r);
 
@@ -456,6 +458,7 @@ export async function loadRemote(
       trainingRpe: typeof r.training_rpe === 'number' ? r.training_rpe : null,
     })),
     fitness: fi.data,
+    claudePlan: cb.error ? [] : readClaudeBlocks(cb.data),
     dayOverrides: (ov.error ? [] : ov.data ?? []).map((r) => ({ date: r.date, capacityMin: r.capacity_min })),
     topics: (tp.error ? [] : tp.data ?? []).map((r) => ({ id: r.id, examId: r.exam_id, title: r.title, done: r.done })),
     timetable: null,
@@ -654,6 +657,7 @@ export function pickRemote(s: AppState): RemoteData {
     checkins: s.checkins,
     fitness: s.fitness,
     dayOverrides: s.dayOverrides,
+    claudePlan: s.claudePlan,
     topics: s.topics,
     timetable: s.timetable,
     timetableAt: s.timetableAt,
@@ -711,6 +715,9 @@ export async function persist(action: Action, next: AppState, userId: string): P
         return;
       }
       return upsert('day_overrides', overrideRow(userId, { date: action.date, capacityMin: action.capacityMin }), 'user_id,date');
+    case 'removeClaudeBlock':
+      ok(await supabase.from('claude_plan_blocks').delete().eq('id', action.id));
+      return;
     case 'setTimetable':
       return upsert('lanis_snapshots', { user_id: userId, kind: 'timetable', data: action.timetable, fetched_at: action.at }, 'user_id,kind');
     case 'setSubstitutions':

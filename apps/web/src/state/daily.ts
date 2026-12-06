@@ -17,7 +17,7 @@ import {
   type NextUp,
   type StreakResult,
 } from '@study/core';
-import { blocksForDate, combinedPlan, examsWithPlans, type ExamWithPlan } from './selectors';
+import { claudeBlocksFor, type PlanBlockView } from './selectors';
 import { modeOf } from './scope';
 import type { AppState } from './store';
 
@@ -37,21 +37,21 @@ export function openTasksFor(state: Pick<AppState, 'tasks'>, iso: string) {
   return state.tasks.filter((t) => !t.done && t.date <= iso && t.date >= from).sort((a, b) => a.date.localeCompare(b.date));
 }
 
-/** Das, was jetzt dran ist (siehe nextUp in packages/core), samt Freistunde. blocks darf übergeben werden, wenn die Seite sie schon hat. */
+/** Das, was jetzt dran ist (siehe nextUp in packages/core), samt Freistunde. blocks (Claudes Plan für heute) darf übergeben werden, wenn die Seite sie schon hat. */
 export function nextUpFor(
   state: AppState,
   now: Date,
-  given?: { list: ExamWithPlan[]; blocks: ReturnType<typeof blocksForDate> },
+  given?: { blocks: PlanBlockView[] },
 ): { next: NextUp; slot: FreeSlot | null } {
   const iso = toIsoDate(now);
-  const list = given?.list ?? examsWithPlans(state, now);
-  const blocks = given?.blocks ?? blocksForDate(combinedPlan(state, list, now), list, iso);
+  const blocks = given?.blocks ?? claudeBlocksFor(state, iso);
   const uni = modeOf(state) === 'university';
   // Schule: Freistunde aus dem Lanis-Raster, Studium: Lücke zwischen Terminen im Stundenplan
   const slot = uni ? eventFreeSlot(state.events, now) : currentFreeSlot(state.timetable, iso, timeOf(now));
   const subjects = state.subjects.filter((s) => priorityBreakdown(s).status !== 'dropped');
   const next = nextUp({
-    blocks: blocks.map((b) => ({ examId: b.item.exam.id, subjectId: b.item.subject.id, examDate: b.item.exam.date, plannedMin: b.minutes })),
+    // Ohne Klausur im Block ordnet die Reihenfolge nach dem Fachnamen (Blöcke ohne Klausur kommen nach denen mit Klausur)
+    blocks: blocks.map((b) => ({ examId: b.exam?.id ?? b.id, subjectId: b.subject.id, examDate: b.exam?.date ?? '9999-12-31', plannedMin: b.minutes })),
     learnedBySubject: minutesBySubject(state, iso),
     dueCards: buildQueue(state.cards, iso).length,
     openTasks: openTasksFor(state, iso).map((t) => ({ id: t.id, title: t.title, subjectId: t.subjectId })),

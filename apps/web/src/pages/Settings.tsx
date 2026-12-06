@@ -1,6 +1,7 @@
 import { CONFIG, NO_TAPS, registerTap, type Stage, type TapState } from '@study/core';
 import { useRef, useState } from 'react';
 import { AdminLog } from '../components/AdminLog';
+import { ClaudeCard } from '../components/ClaudeCard';
 import { DevicesCard } from '../components/DevicesCard';
 import { FitnessLink } from '../components/FitnessLink';
 import { FocusBlockCard } from '../components/FocusBlockCard';
@@ -146,6 +147,8 @@ export function Settings() {
       <TimerSoundCard />
 
       <PushCard />
+
+      <ClaudeCard />
 
       <FitnessLink />
 

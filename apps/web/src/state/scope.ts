@@ -27,6 +27,7 @@ export function scopeState(state: AppState): AppState {
     subjects: state.subjects.filter((s) => !hidden.has(s.id)),
     exams,
     topics: state.topics.filter((t) => examIds.has(t.examId)),
+    claudePlan: state.claudePlan.filter((b) => !hidden.has(b.subjectId)),
     sessions: visibleBySubject(state.sessions, hidden),
     tasks: visibleBySubject(state.tasks, hidden),
     notes: visibleBySubject(state.notes, hidden),

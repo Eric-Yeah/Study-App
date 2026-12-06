@@ -23,6 +23,7 @@ const suites = [
   ['fitness-ingest', 'fitness.mjs'],
   ['ical-fetch', 'ical.mjs'],
   ['focus-state', 'focus.mjs'],
+  ['claude-mcp', 'claude.mjs'],
 ];
 const only = process.argv[2];
 let failed = 0;

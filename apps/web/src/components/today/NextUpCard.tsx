@@ -1,8 +1,7 @@
-import { estimateCardMinutes, CONFIG, type FreeSlot, type NextUp } from '@study/core';
+import { estimateCardMinutes, CONFIG, daysUntil, type FreeSlot, type NextUp } from '@study/core';
 import { Check, Play } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { formatClock, formatMinutes } from '../../lib/format';
-import type { ExamWithPlan } from '../../state/selectors';
 import { useStore } from '../../state/store';
 import { useTimer } from '../../timer/TimerProvider';
 import { PHASE_LABELS } from '../../timer/types';
@@ -18,7 +17,7 @@ function slotLabel(slot: FreeSlot, uni = false): string {
  * Das, was jetzt dran ist, mit einem Tipp gestartet: Fach und Länge sind schon gewählt (aus dem Tagesplan, der Freistunde,
  * offenen Aufgaben oder fälligen Karten). Läuft der Timer schon, zeigt die Karte ihn.
  */
-export function NextUpCard({ list, next, slot }: { list: ExamWithPlan[]; next: NextUp; slot: FreeSlot | null }) {
+export function NextUpCard({ next, slot }: { next: NextUp; slot: FreeSlot | null }) {
   const { state, dispatch } = useStore();
   const timer = useTimer();
   const navigate = useNavigate();
@@ -60,8 +59,8 @@ export function NextUpCard({ list, next, slot }: { list: ExamWithPlan[]; next: N
 
   if (next.kind === 'study') {
     const s = subject(next.subjectId);
-    const item = list.find((x) => x.exam.id === next.examId);
-    const forExam = item ? `${item.exam.title || (state.profile?.role === 'student_university' ? 'Prüfung' : 'Klausur')} ${inDays(item.plan.daysLeft)}` : '';
+    const exam = state.exams.find((x) => x.id === next.examId);
+    const forExam = exam ? `${exam.title || (state.profile?.role === 'student_university' ? 'Prüfung' : 'Klausur')} ${inDays(daysUntil(exam.date))}` : '';
     return (
       <div className="card nextup">
         <span className="nextup-eyebrow">{next.slot ? slotLabel(next.slot, uni) : 'Als Nächstes'}</span>
@@ -70,7 +69,7 @@ export function NextUpCard({ list, next, slot }: { list: ExamWithPlan[]; next: N
           {s?.name ?? 'Lernen'}
         </div>
         <p className="muted">
-          {forExam && `${forExam} · `}noch {formatMinutes(next.remainingMin)} im Tagesplan
+          {forExam && `${forExam} · `}noch {formatMinutes(next.remainingMin)} in Claudes Plan
         </p>
         <div className="nextup-actions">
           <button type="button" className="btn btn-primary btn-start" onClick={() => go(next.subjectId, next.minutes)}>
@@ -114,7 +113,7 @@ export function NextUpCard({ list, next, slot }: { list: ExamWithPlan[]; next: N
       <div className="card nextup">
         <span className="nextup-eyebrow">{slot ? slotLabel(slot, uni) : 'Als Nächstes'}</span>
         <div className="nextup-title">{next.count === 1 ? '1 Karte ist fällig' : `${next.count} Karten sind fällig`}</div>
-        <p className="muted">Der Tagesplan ist durch. Ein kurzer Durchgang hält das Gelernte frisch, ca. {estimateCardMinutes(n)} min.</p>
+        <p className="muted">Der Plan für heute ist durch. Ein kurzer Durchgang hält das Gelernte frisch, ca. {estimateCardMinutes(n)} min.</p>
         <div className="nextup-actions">
           <Link className="btn btn-primary btn-start" to={`/karten?runde=${n}&von=heute`}>
             <Play size={18} aria-hidden="true" /> {n === 1 ? '1 Karte lernen' : `${n} Karten lernen`}

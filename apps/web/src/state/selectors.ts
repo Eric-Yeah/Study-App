@@ -1,20 +1,21 @@
 import {
   addDays,
+  buildSuggestion,
   capacityOverrides,
   daysUntil,
-  expectedMinutesBeforeToday,
+  expectedFromBlocks,
   latestLoadRatio,
   manualTrainingLoad,
   planAll,
   planExam,
-  plannedMinutesOn,
-  realityCheck,
+  realityFromBlocks,
   toIsoDate,
   type CombinedPlan,
   type Exam,
   type ExamPlan,
   type RealityCheck,
   type Subject,
+  type Suggestion,
   type WeekData,
 } from '@study/core';
 import { modeOf } from './scope';
@@ -41,7 +42,10 @@ export function upcoming(list: ExamWithPlan[]): ExamWithPlan[] {
   return list.filter((x) => x.plan.daysLeft >= 0);
 }
 
-/** Gemeinsamer Plan über alle kommenden Klausuren, mit Ausfällen und bereits gelernter Zeit. */
+/**
+ * Der AUTOMATISCHE Vorschlag der App: verteilt die Gesamtzeit aller kommenden Klausuren auf die Tage. Er steht nicht mehr in der Oberfläche
+ * (den Plan schreibt Claude), sondern nur noch im Vorschlag, den Claude über die Anbindung liest (`suggestionFor`).
+ */
 export function combinedPlan(state: AppState, list: ExamWithPlan[], today = new Date()): CombinedPlan {
   const iso = toIsoDate(today);
   const inputs = list
@@ -79,24 +83,57 @@ export function combinedPlan(state: AppState, list: ExamWithPlan[], today = new 
   });
 }
 
-/** Geplante Blöcke eines Tages mit Klausur und Fach. */
-export function blocksForDate(
-  plan: CombinedPlan,
-  list: ExamWithPlan[],
-  date: string,
-): { item: ExamWithPlan; minutes: number; kind: 'study' | 'review' }[] {
-  const day = plan.days.find((d) => d.date === date);
-  if (!day) return [];
-  return day.blocks
-    .map((b) => ({ item: list.find((x) => x.exam.id === b.examId), minutes: b.minutes, kind: b.kind }))
-    .filter((x): x is { item: ExamWithPlan; minutes: number; kind: 'study' | 'review' } => Boolean(x.item));
+/** Der Vorschlag der App als JSON für Claude (Priorität, Gesamtzeit, Vorlauf, Tagesverteilung). Die App schreibt ihn in `claude_suggestions`. */
+export function suggestionFor(state: AppState, today = new Date()): Suggestion {
+  const list = examsWithPlans(state, today);
+  return buildSuggestion({
+    now: new Date().toISOString(),
+    today: toIsoDate(today),
+    settings: state.plan,
+    items: list.map((x) => ({ ...x, learnedMin: learnedForExam(state.sessions, x) })),
+    combined: combinedPlan(state, list, today),
+    subjects: state.subjects,
+  });
 }
 
-/** Soll gegen Ist bis gestern für eine Klausur. */
-export function realityFor(state: AppState, item: ExamWithPlan, today = new Date()): RealityCheck {
+/** Ein Lernblock aus Claudes Plan mit Fach und (falls genannt) Klausur. */
+export interface PlanBlockView {
+  id: string;
+  date: string;
+  subject: Subject;
+  exam: Exam | null;
+  minutes: number;
+  note: string;
+}
+
+/** Claudes Blöcke eines Tages, nur mit bekannten Fächern, nach Fachname geordnet. */
+export function claudeBlocksFor(state: Pick<AppState, 'claudePlan' | 'subjects' | 'exams'>, date: string): PlanBlockView[] {
+  return state.claudePlan
+    .filter((b) => b.date === date)
+    .map((b) => {
+      const subject = state.subjects.find((s) => s.id === b.subjectId);
+      if (!subject) return null;
+      return { id: b.id, date: b.date, subject, exam: b.examId ? state.exams.find((e) => e.id === b.examId) ?? null : null, minutes: b.minutes, note: b.note };
+    })
+    .filter((x): x is PlanBlockView => x !== null)
+    .sort((a, b) => a.subject.name.localeCompare(b.subject.name) || a.id.localeCompare(b.id));
+}
+
+/**
+ * Soll gegen Ist bis gestern für eine Klausur, gemessen an Claudes Plan: was bis gestern geplant war gegen das, was im Fach seit dem
+ * ersten geplanten Tag gelernt wurde. null, wenn Claude für die Klausur nichts geplant hat.
+ */
+export function realityFor(state: AppState, item: ExamWithPlan, today = new Date()): RealityCheck | null {
   const iso = toIsoDate(today);
-  const learned = Math.max(0, learnedForExam(state.sessions, item) - learnedMinutesOn(state.sessions, iso, item.subject.id));
-  return realityCheck(expectedMinutesBeforeToday(item.plan), learned);
+  const { expectedMin, plannedTotalMin, firstDate } = expectedFromBlocks(state.claudePlan, state.exams, item.exam.id, iso);
+  if (plannedTotalMin === 0 || !firstDate) return null;
+  const [y, m, d] = firstDate.split('-').map(Number);
+  const from = new Date(y, m - 1, d).getTime();
+  const to = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+  const learned = state.sessions
+    .filter((s) => s.subjectId === item.subject.id && s.endedAt >= from && s.endedAt < to)
+    .reduce((sum, s) => sum + s.minutes, 0);
+  return realityFromBlocks(expectedMin, learned);
 }
 
 export function topicsOf(state: AppState, examId: string) {
@@ -179,29 +216,22 @@ export function trainingLoadOn(
 /** 7:28-Verhältnis aus Overload für diesen Tag, siehe latestLoadRatio. */
 export const loadRatioOn = (state: Pick<AppState, 'fitness'>, date: string) => latestLoadRatio(state.fitness, date);
 
-/**
- * Rohdaten für den Wochenrückblick. Geplant ist der Grundplan der Klausuren (ohne Ausfälle und Verschiebungen),
- * damit auch vergangene Tage verglichen werden können.
- */
+/** Rohdaten für den Wochenrückblick. */
 export function weekReviewData(state: AppState, anyDayOfWeek: string, today = new Date()): WeekData {
   const todayIso = toIsoDate(today);
   const [y, m, d] = anyDayOfWeek.split('-').map(Number);
   const first = new Date(y, m - 1, d);
   first.setDate(first.getDate() - ((first.getDay() + 6) % 7));
   const dates = Array.from({ length: 7 }, (_, i) => toIsoDate(new Date(first.getFullYear(), first.getMonth(), first.getDate() + i)));
-  const list = examsWithPlans(state, today);
   return {
     weekStart: dates[0],
     today: todayIso,
     subjects: state.subjects.map((s) => ({ id: s.id, name: s.name, color: s.color })),
     sessions: state.sessions.map((s) => ({ date: toIsoDate(new Date(s.endedAt)), subjectId: s.subjectId, minutes: s.minutes })),
-    planned: list
-      .filter((x) => x.plan.hasPlan)
-      .flatMap((x) =>
-        dates
-          .map((date) => ({ date, subjectId: x.subject.id, minutes: plannedMinutesOn(x.plan, x.exam.date, date) }))
-          .filter((p) => p.minutes > 0),
-      ),
+    // Geplant ist, was in Claudes Plan steht (nur Tage, die die App geladen hat)
+    planned: state.claudePlan
+      .filter((b) => dates.includes(b.date))
+      .map((b) => ({ date: b.date, subjectId: b.subjectId, minutes: b.minutes })),
     energy: dates.map((date) => ({ date, value: checkinFor(state.checkins, date).energy })),
     sleep: dates.map((date) => ({ date, hours: sleepOn(state, date).hours })),
     training: dates.map((date) => {

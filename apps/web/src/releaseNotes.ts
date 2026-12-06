@@ -12,6 +12,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '2026.12.06.4',
+    date: '6. Dezember 2026',
+    items: [
+      { icon: '🤝', title: 'Claude schreibt deinen Plan', text: 'Verbinde Claude (Einstellungen → Claude) mit der App. Claude bespricht mit dir Lernzeit und Lerntage, liest Fächer, Klausuren, Noten und Lernstand und trägt den Plan als Minuten pro Tag und Fach ein. Alles, was Claude ändert, steht in einem Protokoll und lässt sich zurücknehmen.' },
+      { icon: '🗓️', title: 'Plan und Heute folgen Claudes Plan', text: 'Die automatische Verteilung der Lernzeit auf die Tage ist weg. Plan, Heute, „Als Nächstes“ und die Erinnerungen zeigen jetzt den Plan, den Claude geschrieben hat. Einzelne Blöcke kannst du im Plan selbst entfernen.' },
+      { icon: '💡', title: 'Vorschlag der App bleibt', text: 'Priorität, Gesamtzeit und Vorlauf rechnet die App weiter und legt sie für Claude bereit. Der Vorschlag ist nachrangig: Claude plant erst selbst, nennt dir dann den Vorschlag und ändert erst nach deinem Ja.' },
+    ],
+  },
+  {
     version: '2026.12.06.3',
     date: '6. Dezember 2026',
     items: [

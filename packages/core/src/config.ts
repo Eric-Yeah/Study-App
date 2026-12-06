@@ -488,6 +488,29 @@ export const CONFIG = {
     day: { startMin: 8 * 60, endMin: 20 * 60, minGapMin: 30 },
     ics: { maxEvents: 400, maxExpand: 120, maxBytes: 2_000_000, unboundedWeeks: 26 }, // ohne Ende in der Datei gilt ein Termin so viele Wochen
   },
+  claude: {
+    // Claude-Anbindung (MCP): Claude schreibt den Lernplan selbst, die App rechnet nur noch einen Vorschlag. Alle Grenzen gelten in der Function claude-mcp.
+    maxLinks: 3, // Verbindungen (Connector in Claude) je Konto
+    maxRequestsPerHour: 600, // je Verbindung
+    horizonDays: 120, // Planblöcke höchstens so weit voraus
+    maxDaysPerCall: 60, // ein Auftrag setzt höchstens so viele Tage
+    maxBlocksPerDay: 12,
+    maxBlocksTotal: 600, // je Konto
+    minutes: { min: 5, max: 480, step: 5 }, // ein Block
+    noteMax: 300,
+    titleMax: 80,
+    maxTasksPerCall: 40,
+    maxTopicsPerCall: 40,
+    maxUndoOps: 700, // Zeilen, die ein Rückgängig-Eintrag wiederherstellen darf
+    keepChangeDays: 30, // Protokoll so lange aufheben
+    undoDays: 14, // so lange lässt sich eine Änderung zurücknehmen
+    pastTaskDays: 60, // Aufgaben und Sitzungen höchstens so weit zurück lesen oder eintragen
+    readLimit: { sessionsDays: 28, notes: 12, grades: 400 },
+    maxOutputChars: 60_000,
+    dailyLimitMin: { min: 30, max: 600 }, // Tageslimit, das Claude setzen darf
+    // Das Verhältnis aus Plan und Ist: so viele Tage bleibt der Vorschlag der App gültig, bevor er als veraltet gilt
+    suggestionStaleHours: 36,
+  },
 } as const;
 
 export type Config = typeof CONFIG;

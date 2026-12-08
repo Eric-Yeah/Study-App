@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  blockDelta,
+  blockStatus,
+  dayBalance,
+  elapsedMinutes,
+  formatBalance,
+  isClockTime,
+  plausibleElapsed,
+  rangeBalance,
   blocksOn,
   buildSuggestion,
   canUndo,
@@ -215,5 +223,78 @@ describe('Vorschlag veraltet', () => {
   it('Änderung danach macht ihn veraltet', () => {
     expect(suggestionStale(s, '2026-12-08', now, '2026-12-08T11:00:00.000Z')).toBe(true);
     expect(suggestionStale(s, '2026-12-08', now, '2026-12-08T09:00:00.000Z')).toBe(false);
+  });
+});
+
+describe('Block-Zeiten und Tagesbilanz (Beta)', () => {
+  const block = (over: Partial<ClaudeBlock> = {}): ClaudeBlock => ({ id: 'b', date: '2026-12-08', subjectId: 's1', examId: null, minutes: 60, note: '', ...over });
+  const done = (minutes: number, actual: number, date = '2026-12-08'): ClaudeBlock =>
+    block({ id: `${date}-${minutes}-${actual}`, date, minutes, startedAt: 1, finishedAt: 2, actualMinutes: actual });
+
+  it('Uhrzeit nur als HH:MM', () => {
+    expect(isClockTime('16:00')).toBe(true);
+    expect(isClockTime('23:59')).toBe(true);
+    expect(isClockTime('24:00')).toBe(false);
+    expect(isClockTime('9:00')).toBe(false);
+    expect(isClockTime('16:60')).toBe(false);
+    expect(isClockTime(null)).toBe(false);
+  });
+
+  it('liest die neuen Spalten und kommt mit alten Zeilen zurecht', () => {
+    const [a, b] = readClaudeBlocks([
+      { id: 'a', date: '2026-12-08', subject_id: 's1', minutes: 60, start_time: '16:00:00', started_at: '2026-12-08T15:00:00Z', finished_at: '2026-12-08T16:10:00Z', actual_minutes: 70 },
+      { id: 'b', date: '2026-12-09', subject_id: 's1', minutes: 30 },
+    ]);
+    expect(a).toMatchObject({ startTime: '16:00', actualMinutes: 70 });
+    expect(a.startedAt).toBe(Date.parse('2026-12-08T15:00:00Z'));
+    expect(b).toMatchObject({ startTime: null, startedAt: null, finishedAt: null, actualMinutes: null });
+  });
+
+  it('Status: offen, läuft, fertig', () => {
+    expect(blockStatus(block())).toBe('open');
+    expect(blockStatus(block({ startedAt: 1 }))).toBe('running');
+    expect(blockStatus(done(60, 60))).toBe('done');
+  });
+
+  it('60 min geplant, 70 gebraucht: 10 min im Minus; 50 gebraucht: 10 min im Plus', () => {
+    expect(blockDelta(done(60, 70))).toBe(-10);
+    expect(blockDelta(done(60, 50))).toBe(10);
+    expect(blockDelta(done(60, 60))).toBe(0);
+    expect(blockDelta(block({ startedAt: 1 }))).toBeNull();
+    expect(blockDelta(block())).toBeNull();
+  });
+
+  it('Tagesbilanz zählt nur fertige Blöcke', () => {
+    const blocks = [done(60, 70), done(30, 20), block({ id: 'x', minutes: 45 }), block({ id: 'y', minutes: 25, startedAt: 1 }), done(60, 10, '2026-12-09')];
+    expect(dayBalance(blocks, '2026-12-08')).toEqual({ balance: 0, done: 2, running: 1, open: 1, plannedDone: 90, actual: 90 });
+    expect(dayBalance(blocks, '2026-12-09').balance).toBe(50);
+    expect(dayBalance(blocks, '2026-12-10')).toMatchObject({ balance: 0, done: 0, open: 0 });
+    expect(rangeBalance(blocks, '2026-12-08', '2026-12-09')).toBe(50);
+  });
+
+  it('Anzeige der Bilanz', () => {
+    expect(formatBalance(10)).toBe('+10 min');
+    expect(formatBalance(-10)).toBe('\u221210 min');
+    expect(formatBalance(0)).toBe('±0 min');
+    expect(formatBalance(-75)).toBe('\u22121 h 15 min');
+    expect(formatBalance(120)).toBe('+2 h');
+  });
+
+  it('gebrauchte Zeit aus Start und Ende, Pause abgezogen', () => {
+    const t0 = Date.parse('2026-12-08T15:00:00Z');
+    expect(elapsedMinutes(t0, t0 + 70 * 60_000)).toBe(70);
+    expect(elapsedMinutes(t0, t0 + 70 * 60_000, 10)).toBe(60);
+    expect(elapsedMinutes(t0, t0 + 30_000)).toBe(1);
+    expect(elapsedMinutes(t0, t0 + 5 * 60_000, 20)).toBe(0);
+  });
+
+  it('unglaubhafte Zeiten fallen auf (vergessenes "fertig")', () => {
+    expect(plausibleElapsed(70, 60)).toBe(true);
+    expect(plausibleElapsed(150, 60)).toBe(true); // bis zum Dreifachen
+    expect(plausibleElapsed(200, 60)).toBe(false);
+    expect(plausibleElapsed(60, 15)).toBe(true); // kleine Blöcke bekommen Spielraum
+    expect(plausibleElapsed(75, 15)).toBe(true);
+    expect(plausibleElapsed(90, 15)).toBe(false);
+    expect(plausibleElapsed(800, 480)).toBe(false); // nie über dem Höchstwert
   });
 });

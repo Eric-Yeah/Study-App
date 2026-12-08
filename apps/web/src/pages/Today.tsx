@@ -1,9 +1,10 @@
-import { sessionLength, toIsoDate } from '@study/core';
+import { dayBalance, sessionLength, toIsoDate } from '@study/core';
 import { Check, ChevronRight, Play, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ConcentrationCard } from '../components/ConcentrationCard';
 import { AbsencesCard } from '../components/AbsencesCard';
+import { BalanceChip } from '../components/BalanceChip';
 import { SchoolDay } from '../components/SchoolDay';
 import { CardsDueCard } from '../components/today/CardsDueCard';
 import { NextUpCard } from '../components/today/NextUpCard';
@@ -31,6 +32,7 @@ export function Today() {
   const blocks = claudeBlocksFor(state, iso);
   const hasFuturePlan = state.claudePlan.some((b) => b.date > iso);
   const goal = blocks.reduce((s, b) => s + b.minutes, 0);
+  const balance = dayBalance(state.claudePlan, iso);
   const learned = learnedMinutesOn(state.sessions, iso);
   const nextExam = upcoming(list)[0];
   const tasks = state.tasks.filter((t) => t.date === iso);
@@ -167,20 +169,36 @@ export function Today() {
 
       {blocks.length > 0 && (
         <div className="card stack">
-          <h2>Heute geplant</h2>
-          {blocks.map(({ id, subject, exam, note, minutes }) => {
-            const done = (learnedBySubject[subject.id] ?? 0) >= (plannedBySubject[subject.id] ?? 0);
+          <div className="between">
+            <h2>Heute geplant</h2>
+            {state.betaBlockTimes && balance.done > 0 && <BalanceChip minutes={balance.balance} label="Tagesbilanz" />}
+          </div>
+          {blocks.map(({ id, subject, exam, note, minutes, startTime, status, actualMinutes, delta }) => {
+            const timed = state.betaBlockTimes;
+            const done = timed && status !== 'open' ? status === 'done' : (learnedBySubject[subject.id] ?? 0) >= (plannedBySubject[subject.id] ?? 0);
             return (
               <button key={id} type="button" className="plan-row" onClick={() => startBlock(subject.id)} aria-label={`${subject.name} lernen, ${formatMinutes(minutes)} geplant`}>
                 <span className="row" style={{ gap: 10, minWidth: 0 }}>
                   <span className="dot" style={{ background: subject.color }} />
                   <span className={`plan-row-name${done ? ' done-text' : ''}`}>
                     <span>{subject.name}</span>
-                    <small>{note || exam?.title || terms.exam}</small>
+                    <small>
+                      {timed && startTime ? `${startTime} · ` : ''}
+                      {note || exam?.title || terms.exam}
+                    </small>
                   </span>
                 </span>
                 <span className="row" style={{ gap: 10, flex: 'none' }}>
-                  <span className="muted">{done ? 'erledigt' : formatMinutes(minutes)}</span>
+                  {timed && status === 'done' && delta !== null ? (
+                    <>
+                      <span className="muted">{formatMinutes(actualMinutes ?? 0)}</span>
+                      <BalanceChip minutes={delta} />
+                    </>
+                  ) : timed && status === 'running' ? (
+                    <span className="tag">läuft</span>
+                  ) : (
+                    <span className="muted">{done ? 'erledigt' : formatMinutes(minutes)}</span>
+                  )}
                   <Play size={16} aria-hidden="true" />
                 </span>
               </button>

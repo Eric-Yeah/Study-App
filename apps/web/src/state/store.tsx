@@ -123,6 +123,8 @@ export interface AppState {
   dayOverrides: DayOverride[];
   /** Claudes Lernplan (Blöcke je Tag und Fach), schreibt Claude über die Function claude-mcp, die App liest und kann einzelne Blöcke entfernen */
   claudePlan: ClaudeBlock[];
+  /** Beta Block-Zeiten (Einstellungen → Claude, plan_settings.claude_times): Uhrzeit an Blöcken, Claude startet und beendet sie, Tagesbilanz */
+  betaBlockTimes: boolean;
   topics: Topic[];
   /** Zuletzt aus Lanis gelesen (Import), mit Zeitpunkt */
   timetable: Timetable | null;
@@ -173,6 +175,7 @@ export const initialState: AppState = {
   fitness: [],
   dayOverrides: [],
   claudePlan: [],
+  betaBlockTimes: false,
   topics: [],
   timetable: null,
   timetableAt: null,
@@ -214,6 +217,7 @@ export type Action =
   | { type: 'setFitness'; fitness: FitnessDay[] }
   | { type: 'setDayOverride'; date: string; capacityMin: number | null }
   | { type: 'removeClaudeBlock'; id: string }
+  | { type: 'setBetaBlockTimes'; on: boolean }
   | { type: 'setTimetable'; timetable: Timetable; at: string }
   | { type: 'setSubstitutions'; substitutions: SubstitutionEntry[]; at: string }
   | { type: 'setAbsences'; absences: AbsenceReport; at: string }
@@ -325,6 +329,8 @@ export function reducer(state: AppState, action: Action): AppState {
       };
     case 'removeClaudeBlock':
       return { ...state, claudePlan: state.claudePlan.filter((b) => b.id !== action.id) };
+    case 'setBetaBlockTimes':
+      return { ...state, betaBlockTimes: action.on };
     case 'setTimetable':
       return { ...state, timetable: action.timetable, timetableAt: action.at };
     case 'setSubstitutions':

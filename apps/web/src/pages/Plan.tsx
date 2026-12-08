@@ -2,6 +2,7 @@ import { lessonsOn, splitFreePeriods, toIsoDate, type Timetable } from '@study/c
 import { ChevronDown, ChevronRight, Plus, Sparkles, Trash2, Utensils } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { BalanceChip } from '../components/BalanceChip';
 import { TimetableGrid } from '../components/TimetableGrid';
 import { formatAgendaDay, formatMinutes } from '../lib/format';
 import { claudeBlocksFor, examsWithPlans, learnedMinutesOn, type PlanBlockView } from '../state/selectors';
@@ -33,18 +34,23 @@ function DayCard({
   date,
   todayIso,
   blocks,
+  timed,
   school,
   onRemove,
 }: {
   date: string;
   todayIso: string;
   blocks: PlanBlockView[];
+  /** Beta Block-Zeiten an: Uhrzeiten, Status und Tagesbilanz zeigen */
+  timed: boolean;
   school: { until: string; free: number; lunch: boolean } | null;
   onRemove: (id: string) => void;
 }) {
   const { dow, dom, month } = dayParts(date);
   const [open, setOpen] = useState(false);
   const total = blocks.reduce((s, b) => s + b.minutes, 0);
+  const finished = blocks.filter((b) => b.delta !== null);
+  const balance = finished.reduce((s, b) => s + (b.delta ?? 0), 0);
   const scale = Math.max(total, 120);
   // Pro Fach zusammenfassen, in der Reihenfolge des ersten Blocks. Die Klausur nur nennen, wenn ihr Titel mehr sagt als das Fach.
   const groups: { subject: PlanBlockView['subject']; exam: string | null; minutes: number; blocks: PlanBlockView[] }[] = [];
@@ -84,6 +90,7 @@ function DayCard({
         <div className="day-total">
           <b>{total === 0 ? '–' : formatMinutes(total)}</b>
           <small>{total === 0 ? 'nichts geplant' : 'geplant'}</small>
+          {timed && finished.length > 0 && <BalanceChip minutes={balance} label="Tagesbilanz" />}
         </div>
         {blocks.length > 0 && <ChevronDown className="day-chev" size={18} aria-hidden="true" />}
       </button>
@@ -106,8 +113,23 @@ function DayCard({
             <ul>
               {g.blocks.map((b) => (
                 <li key={b.id}>
-                  <span className="day-min">{formatMinutes(b.minutes)}</span>
-                  <span className="day-note">{b.note || 'Lernen'}</span>
+                  <span className="day-min">
+                    {formatMinutes(b.minutes)}
+                    {timed && b.startTime && <small className="day-time">{b.startTime}</small>}
+                  </span>
+                  <span className="day-note">
+                    {b.note || 'Lernen'}
+                    {timed && b.status === 'done' && b.delta !== null && (
+                      <span className="day-status">
+                        <BalanceChip minutes={b.delta} label={`${b.subject.name}, ${formatMinutes(b.actualMinutes ?? 0)} gebraucht`} />
+                      </span>
+                    )}
+                    {timed && b.status === 'running' && (
+                      <span className="day-status">
+                        <span className="tag">läuft</span>
+                      </span>
+                    )}
+                  </span>
                   <button type="button" className="btn btn-ghost btn-icon" aria-label={`${b.subject.name}, ${formatMinutes(b.minutes)}, aus dem Plan entfernen`} onClick={() => onRemove(b.id)}>
                     <Trash2 size={14} aria-hidden="true" />
                   </button>
@@ -230,6 +252,7 @@ export function Plan() {
               date={day.date}
               todayIso={todayIso}
               blocks={day.blocks}
+              timed={state.betaBlockTimes}
               school={state.timetable ? schoolInfo(state.timetable, day.date) : null}
               onRemove={(id) => dispatch({ type: 'removeClaudeBlock', id })}
             />

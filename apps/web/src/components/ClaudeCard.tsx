@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { CONFIG, canUndo, readUndo, type UndoOp } from '@study/core';
 import { useUserId } from '../lib/auth';
 import { supabase } from '../lib/supabase';
+import { useStore } from '../state/store';
 import { CLAUDE_LINKS_CHANGED } from './ClaudeSync';
 
 interface Link {
@@ -45,11 +46,13 @@ const CONFLICT: Record<UndoOp['table'], string> = {
   subjects: 'id',
   plan_settings: 'user_id',
   day_overrides: 'user_id,date',
+  focus_sessions: 'id',
 };
 
 /** Einstellungen → Claude: Verbindung für den Connector in Claude, Protokoll der Änderungen mit „Rückgängig“. */
 export function ClaudeCard() {
   const userId = useUserId();
+  const { state, dispatch } = useStore();
   const [links, setLinks] = useState<Link[]>([]);
   const [changes, setChanges] = useState<Change[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -203,6 +206,25 @@ export function ClaudeCard() {
             seinen Plan, Tageslimit und lernfreie Tage, Aufgaben, Klausurtermine und Themenlisten, Fach-Einstellungen. Nie: Konto, Passwort,
             Lanis-Zugang, Dateien, andere Einstellungen. Lösche eine Verbindung, wenn du die Adresse verloren oder weitergegeben hast.
           </p>
+
+          <hr />
+          <label className="row" style={{ gap: 10, alignItems: 'flex-start' }}>
+            <input
+              type="checkbox"
+              style={{ marginTop: 4 }}
+              checked={state.betaBlockTimes}
+              onChange={(e) => dispatch({ type: 'setBetaBlockTimes', on: e.target.checked })}
+            />
+            <span>
+              <strong>Block-Zeiten und Tagesbilanz</strong> <span className="tag">Beta</span>
+              <span className="hint" style={{ display: 'block' }}>
+                Claude kann Blöcken eine Uhrzeit geben. Wenn du mit Claude einen Block durcharbeitest, startet und beendet er ihn selbstständig, ohne
+                jedes Mal zu fragen, und die Zeit wird vom Server gemessen. Plan minus gebrauchte Zeit ergibt die Tagesbilanz: 60 min geplant und 70
+                gebraucht sind 10 min im Minus, 50 gebraucht sind 10 min im Plus. Nur fertige Blöcke zählen, nichts wird auf den nächsten Tag übertragen.
+                Die Zeit zählt auch als Lernzeit. Alles steht unten im Protokoll und lässt sich zurücknehmen.
+              </span>
+            </span>
+          </label>
 
           {changes.length > 0 && (
             <>

@@ -64,6 +64,9 @@ function builder(table) {
     gte: (c, v) => (st.filters.push((r) => r[c] >= v), b),
     lte: (c, v) => (st.filters.push((r) => r[c] <= v), b),
     lt: (c, v) => (st.filters.push((r) => r[c] < v), b),
+    neq: (c, v) => (st.filters.push((r) => r[c] !== v), b),
+    not: (c, op, v) => (st.filters.push((r) => (op === 'is' ? r[c] !== v : r[c] !== v)), b),
+    is: (c, v) => (st.filters.push((r) => (r[c] ?? null) === v), b),
     in: (c, vs) => (st.filters.push((r) => vs.includes(r[c])), b),
     order: (col, o) => ((st.order = { col, asc: o?.ascending !== false }), b),
     limit: (n) => ((st.limit = n), b),
@@ -164,10 +167,10 @@ assert.match(b.result.instructions, /NACHRANGIG/); assert.match(b.result.instruc
 [st, b] = await rpc('initialize', { protocolVersion: '1999-01-01' }); assert.equal(b.result.protocolVersion, '2025-06-18');
 const [, list] = await rpc('tools/list', {});
 const tools = list.result.tools;
-assert.equal(tools.length, 18);
+assert.equal(tools.length, 21);
 const writers = tools.filter((t) => t.annotations.readOnlyHint === false).map((t) => t.name).sort();
-assert.deepEqual(writers, ['change_exam', 'change_subject', 'change_tasks', 'change_topics', 'clear_plan', 'set_plan_days', 'set_plan_frame']);
-for (const w of writers) assert.match(tools.find((t) => t.name === w).description, /ausdrücklich bestätigt/, w);
+assert.deepEqual(writers, ['change_exam', 'change_subject', 'change_tasks', 'change_topics', 'clear_plan', 'finish_block', 'reset_block', 'set_plan_days', 'set_plan_frame', 'start_block']);
+for (const w of writers.filter((x) => !['start_block', 'finish_block'].includes(x))) assert.match(tools.find((t) => t.name === w).description, /ausdrücklich bestätigt/, w);
 assert.ok(tools.every((t) => t.inputSchema.type === 'object' && !('run' in t) && !('write' in t)));
 assert.deepEqual(tools.find((t) => t.name === 'get_app_suggestion').inputSchema.required, ['myPlanSummary']);
 [st, b] = await rpc('nope', {}); assert.equal(b.error.code, -32601);
@@ -176,7 +179,7 @@ const note = await handler(new Request(`http://x/functions/v1/claude-mcp/${TOKEN
 const batch = await handler(new Request(`http://x/functions/v1/claude-mcp/${TOKEN}`, { method: 'POST', body: JSON.stringify([{ jsonrpc: '2.0', id: 1, method: 'ping' }, { jsonrpc: '2.0', id: 2, method: 'ping' }, { jsonrpc: '2.0', method: 'notifications/initialized' }]) }));
 assert.equal((await batch.json()).length, 2);
 const broken = await handler(new Request(`http://x/functions/v1/claude-mcp/${TOKEN}`, { method: 'POST', body: '{kaputt' })); assert.equal(broken.status, 400);
-ok('MCP: initialize mit Rangfolge-Anweisung, 18 Werkzeuge (7 schreibend, alle mit Bestätigungspflicht), Fehler, Benachrichtigung, Batch');
+ok('MCP: initialize mit Rangfolge-Anweisung, 21 Werkzeuge (10 schreibend, nur start_block und finish_block ohne Bestätigung je Aufruf), Fehler, Benachrichtigung, Batch');
 
 // --- overview ---
 seed();
@@ -396,6 +399,97 @@ r = await call('change_subject', { id: 's-art', points: null, difficulty: 2, sta
 assert.deepEqual([tables.subjects[1].points, tables.subjects[1].difficulty, tables.subjects[1].status], [null, 2, 'drop_q3']);
 assert.deepEqual(logs()[0].undo[0].upsert[0].points, 14); assert.ok(!('user_id' in logs()[0].undo[0].upsert[0])); assert.ok(tables.claude_suggestions[0].changed_at);
 ok('change_subject: Note, Schwierigkeit, Fachtyp, Status, Leistungskurs nicht abwählbar, Rückgängig');
+
+// --- Beta Block-Zeiten ---
+const at = (iso) => { globalThis.__fnNow = () => Date.parse(iso); };
+const BASE = '2026-12-08T10:00:00Z';
+seed();
+r = await call('overview'); assert.equal(r.blockTimes.enabled, false);
+r = await call('set_plan_days', { days: [{ date: TODAY, blocks: [{ subjectId: 's-math', minutes: 60, start: '16:00' }] }] }); assert.match(r.error, /Beta/);
+r = await call('start_block', { blockId: 'x' }); assert.match(r.error, /ausgeschaltet/);
+r = await call('finish_block', { blockId: 'x', minutes: 10 }); assert.match(r.error, /ausgeschaltet/);
+r = await call('set_plan_days', { days: [{ date: TODAY, blocks: [{ subjectId: 's-math', minutes: 60 }] }] }); assert.equal(r.saved, true); assert.equal(r.blockIds, undefined);
+r = await call('get_plan', { from: TODAY, to: TODAY }); assert.equal(r.days[0].balance, undefined); assert.equal(r.days[0].blocks[0].status, undefined);
+ok('Beta aus: keine Uhrzeiten, kein Starten und Beenden, keine Bilanz in der Ausgabe');
+
+seed(); tables.plan_settings[0].claude_times = true;
+r = await call('overview'); assert.equal(r.blockTimes.enabled, true); assert.match(r.blockTimes.nowBerlin, /^11:00$/);
+r = await call('set_plan_days', { days: [{ date: TODAY, blocks: [{ subjectId: 's-math', minutes: 60, start: '25:00' }] }] }); assert.match(r.error, /HH:MM/);
+r = await call('set_plan_days', { days: [{ date: TODAY, blocks: [{ subjectId: 's-math', minutes: 60, start: '16:00', note: 'Integrale' }, { subjectId: 's-art', minutes: 30, start: '16:30' }] }] });
+assert.equal(r.saved, true); assert.ok(r.warnings.some((w) => /überschneiden/.test(w))); assert.equal(r.blockIds.length, 2);
+const [mathId, artId] = [r.blockIds.find((x) => x.subject === 'Mathe').id, r.blockIds.find((x) => x.subject === 'Kunst').id];
+assert.equal(tables.claude_plan_blocks.find((x) => x.id === mathId).start_time, '16:00');
+r = await call('get_plan', { from: TODAY, to: TODAY });
+assert.deepEqual(r.days[0].balance, { balanceMin: 0, done: 0, running: 0, open: 2 }); assert.equal(r.days[0].blocks.find((x) => x.id === mathId).startTime, '16:00');
+ok('Beta an: Uhrzeit wird geprüft und gespeichert, Überschneidung gewarnt, Ids und Bilanz in der Ausgabe');
+
+// 60 min geplant, 70 gebraucht: 10 min im Minus
+at(BASE);
+r = await call('start_block', { blockId: mathId }); assert.equal(r.saved, true); assert.equal(r.block.status, 'läuft');
+r = await call('start_block', { blockId: mathId }); assert.equal(r.alreadyRunning, true); assert.equal(tables.claude_plan_blocks.find((x) => x.id === mathId).started_at, '2026-12-08T10:00:00.000Z');
+at('2026-12-08T11:10:00Z');
+r = await call('finish_block', { blockId: mathId });
+assert.equal(r.saved, true); assert.equal(r.actualMin, 70); assert.equal(r.deltaMin, -10); assert.match(r.verdict, /10 min länger/); assert.equal(r.minutesSource, 'gemessen');
+assert.deepEqual(r.dayBalance, { date: TODAY, balanceMin: -10, done: 1, running: 0, open: 1 }); assert.equal(r.countedAs, 'lernzeit');
+const ses = tables.focus_sessions.find((x) => x.id === `cb:${mathId}`); assert.equal(ses.minutes, 70); assert.equal(ses.subject_id, 's-math'); assert.equal(ses.started_at, '2026-12-08T10:00:00.000Z');
+const fin = logs().find((c) => c.tool === 'finish_block'); assert.deepEqual(fin.undo.map((u) => u.table), ['claude_plan_blocks', 'focus_sessions']); assert.deepEqual(fin.undo[1].delete, [{ id: `cb:${mathId}` }]); assert.ok(!('user_id' in fin.undo[0].upsert[0]));
+r = await call('finish_block', { blockId: mathId }); assert.match(r.error, /schon fertig/);
+ok('Block starten und beenden: 60 min geplant, 70 gebraucht = 10 min Minus, Lernzeit eingetragen, Rückgängig');
+
+// 30 min geplant, 25 gebraucht: 5 min im Plus, Tagesbilanz zusammen -5, Pause wird abgezogen
+at('2026-12-08T11:10:00Z'); await call('start_block', { blockId: artId });
+at('2026-12-08T11:45:00Z'); r = await call('finish_block', { blockId: artId, pauseMin: 10 });
+assert.equal(r.actualMin, 25); assert.equal(r.deltaMin, 5); assert.match(r.verdict, /5 min schneller/); assert.equal(r.dayBalance.balanceMin, -5); assert.equal(r.dayBalance.done, 2);
+r = await call('overview'); assert.equal(r.blockTimes.today.balance.balanceMin, -5);
+ok('Plus und Minus über den Tag addiert, Pause abgezogen');
+
+// gesperrte Blöcke bleiben, wenn der Tag neu gesetzt wird
+at(BASE);
+r = await call('set_plan_days', { days: [{ date: TODAY, blocks: [{ subjectId: 's-art', minutes: 20 }] }] });
+assert.equal(r.saved, true); assert.ok(r.warnings.some((w) => /unverändert/.test(w))); assert.equal(r.replacedBlocks, 0);
+assert.equal(tables.claude_plan_blocks.filter((x) => x.date === TODAY).length, 3); assert.equal(tables.claude_plan_blocks.find((x) => x.id === mathId).actual_minutes, 70);
+assert.equal(r.days[0].plannedMin, 110);
+ok('Fertige und laufende Blöcke bleiben beim Neusetzen des Tages, zählen zur Tagessumme');
+
+// unglaubhafte Messung: nichts speichern, nach der echten Zeit fragen
+seed(); tables.plan_settings[0].claude_times = true; at(BASE);
+r = await call('set_plan_days', { days: [{ date: TODAY, blocks: [{ subjectId: 's-math', minutes: 60 }, { subjectId: 's-art', minutes: 30 }] }] });
+assert.equal(r.saved, true); const [b1, b2] = tables.claude_plan_blocks.map((x) => x.id);
+await call('start_block', { blockId: b1 });
+at('2026-12-08T15:00:00Z'); r = await call('finish_block', { blockId: b1 });
+assert.equal(r.saved, false); assert.equal(r.needsMinutes, true); assert.equal(r.measuredMin, 300); assert.equal(tables.claude_plan_blocks.find((x) => x.id === b1).finished_at, undefined);
+r = await call('finish_block', { blockId: b1, minutes: 90 }); assert.equal(r.saved, true); assert.equal(r.minutesSource, 'genannt'); assert.equal(r.deltaMin, -30);
+r = await call('finish_block', { blockId: b2 }); assert.match(r.error, /nicht gestartet/);
+r = await call('finish_block', { blockId: b2, minutes: 9999 }); assert.match(r.error, /minutes/);
+r = await call('finish_block', { blockId: b2, minutes: 30 }); assert.equal(r.saved, true); assert.equal(r.deltaMin, 0); assert.match(r.verdict, /genau/);
+ok('Unglaubhafte Messung wird nicht gespeichert (fragt nach der echten Zeit), Minuten von Hand, nicht gestartet');
+
+// App-Timer lief parallel: nie doppelt als Lernzeit zählen
+seed(); tables.plan_settings[0].claude_times = true; at(BASE);
+await call('set_plan_days', { days: [{ date: TODAY, blocks: [{ subjectId: 's-math', minutes: 30 }] }] });
+const pid = tables.claude_plan_blocks[0].id; await call('start_block', { blockId: pid });
+tables.focus_sessions.push({ id: 'timer1', user_id: UID, subject_id: 's-math', started_at: '2026-12-08T10:05:00.000Z', ended_at: '2026-12-08T10:30:00.000Z', minutes: 25 });
+at('2026-12-08T10:35:00Z'); r = await call('finish_block', { blockId: pid });
+assert.equal(r.countedAs, 'timer_lief_parallel'); assert.equal(r.actualMin, 35); assert.ok(!tables.focus_sessions.some((x) => x.id === `cb:${pid}`)); assert.deepEqual(logs().find((c) => c.tool === 'finish_block').undo.map((u) => u.table), ['claude_plan_blocks']);
+ok('Lief der App-Timer parallel, zählt die Zeit nur einmal als Lernzeit');
+
+// Zurücksetzen, nur heute starten
+seed(); tables.plan_settings[0].claude_times = true; at(BASE);
+await call('set_plan_days', { days: [{ date: TODAY, blocks: [{ subjectId: 's-math', minutes: 30 }] }, { date: '2026-12-09', blocks: [{ subjectId: 's-art', minutes: 30 }] }] });
+const today1 = tables.claude_plan_blocks.find((x) => x.date === TODAY).id; const morrow = tables.claude_plan_blocks.find((x) => x.date === '2026-12-09').id;
+r = await call('start_block', { blockId: morrow }); assert.match(r.error, /Nur Blöcke von heute/);
+r = await call('start_block', { blockId: 'gibt-es-nicht' }); assert.match(r.error, /nicht gefunden/);
+r = await call('reset_block', { blockId: today1 }); assert.match(r.error, /nie gestartet/);
+await call('start_block', { blockId: today1 }); at('2026-12-08T10:20:00Z'); await call('finish_block', { blockId: today1 });
+assert.ok(tables.focus_sessions.some((x) => x.id === `cb:${today1}`));
+r = await call('reset_block', { blockId: today1 }); assert.equal(r.saved, true);
+const rb = tables.claude_plan_blocks.find((x) => x.id === today1); assert.equal(rb.started_at, null); assert.equal(rb.finished_at, null); assert.equal(rb.actual_minutes, null);
+assert.ok(!tables.focus_sessions.some((x) => x.id === `cb:${today1}`)); assert.deepEqual(logs().find((c) => c.tool === 'reset_block').undo.map((u) => u.table), ['claude_plan_blocks', 'focus_sessions']);
+// Studium-Fach und fremder Block sind nicht erreichbar
+tables.claude_plan_blocks.push({ id: 'fremd', user_id: OTHER, date: TODAY, subject_id: 's-fremd', minutes: 30, note: '' });
+r = await call('start_block', { blockId: 'fremd' }); assert.match(r.error, /nicht gefunden/);
+at(BASE);
+ok('Zurücksetzen entfernt auch die Lernzeit, nur Blöcke von heute, fremde Blöcke unerreichbar');
 
 // --- Fehler und Protokoll ---
 seed(); state.fail = { table: 'exams', op: 'select' };

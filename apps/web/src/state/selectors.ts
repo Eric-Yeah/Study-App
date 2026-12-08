@@ -9,6 +9,9 @@ import {
   planAll,
   planExam,
   realityFromBlocks,
+  blockDelta,
+  blockStatus,
+  type BlockStatus,
   toIsoDate,
   type CombinedPlan,
   type Exam,
@@ -104,6 +107,11 @@ export interface PlanBlockView {
   exam: Exam | null;
   minutes: number;
   note: string;
+  /** Beta Block-Zeiten: Uhrzeit, Status und gebrauchte Minuten (Differenz: blockDelta) */
+  startTime: string | null;
+  status: BlockStatus;
+  actualMinutes: number | null;
+  delta: number | null;
 }
 
 /** Claudes Blöcke eines Tages, nur mit bekannten Fächern, nach Fachname geordnet. */
@@ -113,10 +121,22 @@ export function claudeBlocksFor(state: Pick<AppState, 'claudePlan' | 'subjects' 
     .map((b) => {
       const subject = state.subjects.find((s) => s.id === b.subjectId);
       if (!subject) return null;
-      return { id: b.id, date: b.date, subject, exam: b.examId ? state.exams.find((e) => e.id === b.examId) ?? null : null, minutes: b.minutes, note: b.note };
+      return {
+        id: b.id,
+        date: b.date,
+        subject,
+        exam: b.examId ? state.exams.find((e) => e.id === b.examId) ?? null : null,
+        minutes: b.minutes,
+        note: b.note,
+        startTime: b.startTime ?? null,
+        status: blockStatus(b),
+        actualMinutes: b.actualMinutes ?? null,
+        delta: blockDelta(b),
+      };
     })
     .filter((x): x is PlanBlockView => x !== null)
-    .sort((a, b) => a.subject.name.localeCompare(b.subject.name) || a.id.localeCompare(b.id));
+    // Mit Uhrzeit (Beta Block-Zeiten) nach Uhrzeit, Blöcke ohne Uhrzeit danach nach Fachname
+    .sort((a, b) => (a.startTime ?? '99:99').localeCompare(b.startTime ?? '99:99') || a.subject.name.localeCompare(b.subject.name) || a.id.localeCompare(b.id));
 }
 
 /**

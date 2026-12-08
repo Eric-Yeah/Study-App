@@ -12,6 +12,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '2026.12.08.1',
+    date: '8. Dezember 2026',
+    items: [
+      { icon: '⏲️', title: 'Beta: Block-Zeiten und Tagesbilanz', text: 'In Einstellungen → Claude lässt sich die Beta einschalten (standardmäßig aus). Claude kann Blöcken eine Uhrzeit geben und startet und beendet sie selbstständig, wenn du mit ihm lernst; der Server misst die Zeit. Plan minus gebrauchte Zeit ergibt die Tagesbilanz: 60 min geplant und 70 gebraucht sind 10 min im Minus, 50 gebraucht sind 10 min im Plus. Heute und Plan zeigen Uhrzeit, Status und Bilanz. Die Zeit zählt auch als Lernzeit.' },
+    ],
+  },
+  {
     version: '2026.12.06.5',
     date: '6. Dezember 2026',
     items: [

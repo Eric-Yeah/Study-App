@@ -859,6 +859,10 @@ select.input.agenda-select {
   background: color-mix(in srgb, var(--danger) 14%, var(--surface));
   color: var(--danger);
 }
+.tag.ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
 
 /* Stundenplan-Raster */
 .tt {
@@ -1185,6 +1189,15 @@ select.input.agenda-select {
 .day-note {
   color: var(--ink-2);
   overflow-wrap: anywhere;
+}
+.day-time {
+  display: block;
+  color: var(--ink-3);
+  font-weight: 500;
+}
+.day-status {
+  display: block;
+  margin-top: 3px;
 }
 .day-group li .btn-icon {
   min-width: 32px;

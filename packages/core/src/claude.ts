@@ -18,7 +18,21 @@ export interface ClaudeBlock {
   examId: string | null;
   minutes: number;
   note: string;
+  /** Beta Block-Zeiten: Uhrzeit "HH:MM" (nur Anzeige), Start und Ende (ms, vom Server gesetzt) und die gebrauchten Minuten */
+  startTime?: string | null;
+  startedAt?: number | null;
+  finishedAt?: number | null;
+  actualMinutes?: number | null;
 }
+
+/** Uhrzeit "HH:MM" (00:00 bis 23:59). */
+export const isClockTime = (s: unknown): s is string => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+
+const readTime = (v: unknown): number | null => {
+  if (typeof v !== 'string') return null;
+  const t = Date.parse(v);
+  return Number.isFinite(t) ? t : null;
+};
 
 export const isIsoDate = (s: unknown): s is string => {
   if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
@@ -44,6 +58,10 @@ export function readClaudeBlocks(rows: unknown): ClaudeBlock[] {
       examId: typeof o.exam_id === 'string' ? o.exam_id : null,
       minutes: Math.round(minutes),
       note: typeof o.note === 'string' ? o.note.slice(0, CONFIG.claude.noteMax) : '',
+      startTime: typeof o.start_time === 'string' && isClockTime(o.start_time.slice(0, 5)) ? o.start_time.slice(0, 5) : null,
+      startedAt: readTime(o.started_at),
+      finishedAt: readTime(o.finished_at),
+      actualMinutes: Number.isFinite(Number(o.actual_minutes)) && o.actual_minutes !== null ? Math.max(0, Math.round(Number(o.actual_minutes))) : null,
     });
   }
   return out.sort((a, b) => a.date.localeCompare(b.date) || a.subjectId.localeCompare(b.subjectId) || a.id.localeCompare(b.id));
@@ -97,6 +115,74 @@ export function realityFromBlocks(expectedMin: number, learnedMin: number): Real
   return realityCheck(expectedMin, learnedMin);
 }
 
+/* ---------- Block-Zeiten und Tagesbilanz (Beta) ---------- */
+
+export type BlockStatus = 'open' | 'running' | 'done';
+
+/** offen (nie gestartet), läuft (gestartet, nicht beendet) oder fertig (beendet, mit gebrauchten Minuten). */
+export function blockStatus(b: Pick<ClaudeBlock, 'startedAt' | 'finishedAt' | 'actualMinutes'>): BlockStatus {
+  if (b.finishedAt && b.actualMinutes != null) return 'done';
+  return b.startedAt ? 'running' : 'open';
+}
+
+/** Plan minus Ist eines fertigen Blocks: plus, wenn man schneller war, minus, wenn man länger gebraucht hat. null, solange er nicht fertig ist. */
+export function blockDelta(b: Pick<ClaudeBlock, 'minutes' | 'startedAt' | 'finishedAt' | 'actualMinutes'>): number | null {
+  return blockStatus(b) === 'done' ? b.minutes - (b.actualMinutes ?? 0) : null;
+}
+
+export interface DayBalance {
+  /** Summe von Plan minus Ist über die fertigen Blöcke (plus = Zeit gespart, minus = länger gebraucht) */
+  balance: number;
+  done: number;
+  running: number;
+  open: number;
+  /** Plan und Ist der fertigen Blöcke */
+  plannedDone: number;
+  actual: number;
+}
+
+/** Tagesbilanz aus den fertigen Blöcken. Offene und laufende Blöcke zählen nicht mit. */
+export function dayBalance(blocks: readonly ClaudeBlock[], date: string): DayBalance {
+  const out: DayBalance = { balance: 0, done: 0, running: 0, open: 0, plannedDone: 0, actual: 0 };
+  for (const b of blocks) {
+    if (b.date !== date) continue;
+    const st = blockStatus(b);
+    if (st === 'done') {
+      out.done += 1;
+      out.plannedDone += b.minutes;
+      out.actual += b.actualMinutes ?? 0;
+      out.balance += b.minutes - (b.actualMinutes ?? 0);
+    } else if (st === 'running') out.running += 1;
+    else out.open += 1;
+  }
+  return out;
+}
+
+/** Summe der Tagesbilanzen von from bis to (einschließlich). */
+export function rangeBalance(blocks: readonly ClaudeBlock[], from: string, to: string): number {
+  let sum = 0;
+  for (const b of blocks) if (b.date >= from && b.date <= to) sum += blockDelta(b) ?? 0;
+  return sum;
+}
+
+/** "+10 min", "−10 min", "±0 min". */
+export function formatBalance(min: number): string {
+  if (min === 0) return '±0 min';
+  const abs = Math.abs(min);
+  const text = abs >= 60 ? `${Math.floor(abs / 60)} h${abs % 60 ? ` ${abs % 60} min` : ''}` : `${abs} min`;
+  return `${min > 0 ? '+' : '\u2212'}${text}`;
+}
+
+/** Gebrauchte Minuten zwischen Start und Ende, abzüglich Pause, auf ganze Minuten gerundet (nie unter 0). */
+export function elapsedMinutes(startedAtMs: number, nowMs: number, pauseMin = 0): number {
+  return Math.max(0, Math.round((nowMs - startedAtMs) / 60_000 - Math.max(0, pauseMin)));
+}
+
+/** Ist die gemessene Zeit glaubhaft? Sonst hat man wohl vergessen, "fertig" zu sagen: dann nach der echten Zeit fragen. */
+export function plausibleElapsed(elapsedMin: number, plannedMin: number, cfg = CONFIG.claude.times): boolean {
+  return elapsedMin <= Math.min(cfg.maxActualMin, Math.max(plannedMin * cfg.overrunFactor, plannedMin + cfg.overrunSlackMin));
+}
+
 /* ---------- Rückgängig ---------- */
 
 /** Tabellen, die ein Rückgängig-Eintrag anfassen darf, mit den Spalten, die eine Zeile eindeutig machen (ohne user_id). */
@@ -108,6 +194,7 @@ export const UNDO_TABLES = {
   subjects: ['id'],
   plan_settings: [],
   day_overrides: ['date'],
+  focus_sessions: ['id'], // Lernzeit, die ein beendeter Block (Beta Block-Zeiten) eingetragen hat
 } as const satisfies Record<string, readonly string[]>;
 
 export type UndoTable = keyof typeof UNDO_TABLES;

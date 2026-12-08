@@ -17,7 +17,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { CONFIG } from '../_shared/config.ts';
 
 const C = CONFIG.claude;
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const SUPPORTED = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const TOUCH_EVERY_MS = 10 * 60_000;
 const DAY_MS = 86_400_000;
@@ -104,6 +104,8 @@ interface Ctx {
   subjects: Row[];
   mode: 'school' | 'uni';
   plan: { freeDaysPerWeek: number; dailyLimitMin: number };
+  /** Beta Block-Zeiten (plan_settings.claude_times): Uhrzeiten, Block starten und beenden, Tagesbilanz */
+  betaTimes: boolean;
   profile: Row | null;
 }
 
@@ -120,6 +122,7 @@ async function loadCtx(db: Db, userId: string): Promise<Ctx> {
     today: todayIso(),
     mode,
     profile,
+    betaTimes: plan?.claude_times === true,
     subjects: subjects.filter((s) => (s.scope === 'uni' ? 'uni' : 'school') === mode),
     plan: {
       freeDaysPerWeek: Number(plan?.free_days_per_week ?? CONFIG.plan.defaultFreeDaysPerWeek),
@@ -147,7 +150,30 @@ async function logChange(ctx: Ctx, tool: string, summary: string, undo: Row[]): 
 
 /* ---------- Lesen ---------- */
 
-const planBlockOut = (b: Row, subjects: Row[]) => ({
+const clock = (v: unknown): string | undefined => (typeof v === 'string' && /^\d{2}:\d{2}/.test(v) ? v.slice(0, 5) : undefined);
+const isFinished = (b: Row): boolean => Boolean(b.finished_at) && b.actual_minutes != null;
+
+/** Beta: Uhrzeit, Status, gebrauchte Zeit und Differenz (Plan minus Ist) eines Blocks. */
+const timeOut = (b: Row) => ({
+  startTime: clock(b.start_time),
+  status: isFinished(b) ? 'fertig' : b.started_at ? 'läuft' : 'offen',
+  startedAt: b.started_at ?? undefined,
+  actualMinutes: isFinished(b) ? b.actual_minutes : undefined,
+  deltaMin: isFinished(b) ? b.minutes - b.actual_minutes : undefined,
+});
+
+/** Beta: Tagesbilanz aus den fertigen Blöcken (Plan minus Ist, plus = schneller, minus = länger gebraucht). */
+function balanceOut(blocks: Row[]) {
+  const done = blocks.filter(isFinished);
+  return {
+    balanceMin: done.reduce((sum, b) => sum + b.minutes - b.actual_minutes, 0),
+    done: done.length,
+    running: blocks.filter((b) => !isFinished(b) && b.started_at).length,
+    open: blocks.filter((b) => !b.started_at).length,
+  };
+}
+
+const planBlockOut = (b: Row, subjects: Row[], beta = false) => ({
   id: b.id,
   date: b.date,
   weekday: weekday(b.date),
@@ -156,6 +182,7 @@ const planBlockOut = (b: Row, subjects: Row[]) => ({
   examId: b.exam_id ?? null,
   minutes: b.minutes,
   note: b.note || undefined,
+  ...(beta ? timeOut(b) : {}),
 });
 
 /** Gelernte Minuten je Berliner Tag (und Fach) aus den Fokus-Sitzungen. */
@@ -236,6 +263,14 @@ async function overview(_a: Row, ctx: Ctx) {
     claudePlanNext14Days: Object.entries(planDays)
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([date, minutes]) => ({ date, weekday: weekday(date), plannedMin: minutes })),
+    blockTimes: ctx.betaTimes
+      ? {
+          enabled: true,
+          nowBerlin: new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' }).format(new Date(nowMs())),
+          today: { blocks: plan.filter((b) => b.date === today && subjectIds.has(b.subject_id)).map((b) => planBlockOut(b, ctx.subjects, true)), balance: balanceOut(plan.filter((b) => b.date === today && subjectIds.has(b.subject_id))) },
+          note: 'Beta Block-Zeiten ist an: Blöcke mit start_block und finish_block messen, die Bilanz (Plan minus Ist) steht je Tag in balance.',
+        }
+      : { enabled: false, note: 'Beta Block-Zeiten ist aus (Eric schaltet sie unter Einstellungen → Claude ein). Dann gibt es keine Uhrzeiten und kein Starten und Beenden von Blöcken.' },
     dayCapacityOverrides: overrides.map((o) => ({ date: o.date, minutes: o.capacity_min })),
     checkinsLast7Days: checkins.map((c) => ({ date: c.date, energy: c.energy, sleepHours: c.sleep_hours })),
     appSuggestion: { available: Boolean(sAt), computedAt: sAt, stale: Boolean(sStale), note: 'Erst nach deinem eigenen Plan mit get_app_suggestion lesen.' },
@@ -348,7 +383,8 @@ async function getPlan(a: Row, ctx: Ctx) {
       weekday: weekday(d),
       plannedMin: todays.reduce((s, b) => s + b.minutes, 0),
       learnedMin: learned[d]?.total ?? 0,
-      blocks: todays.map((b) => planBlockOut(b, ctx.subjects)),
+      blocks: todays.map((b) => planBlockOut(b, ctx.subjects, ctx.betaTimes)),
+      ...(ctx.betaTimes ? { balance: balanceOut(todays) } : {}),
       capacityOverrideMin: overrides.find((o) => o.date === d)?.capacity_min,
     });
   }
@@ -483,7 +519,11 @@ async function setPlanDays(a: Row, ctx: Ctx) {
   const rows: Row[] = [];
   const warnings: string[] = [];
   const exams = await ok<Row[]>(ctx.db.from('exams').select('id, subject_id, date, title').eq('user_id', ctx.userId));
+  // Gestartete oder fertige Blöcke (Beta Block-Zeiten) bleiben, ein Tag wird nur in seinen übrigen Blöcken ersetzt
+  const askedDates = arr(days).map((d) => obj(d).date).filter((d): d is string => isDate(d));
+  const lockedAll = askedDates.length ? (await ok<Row[]>(ctx.db.from('claude_plan_blocks').select('*').eq('user_id', ctx.userId).in('date', askedDates))).filter((b) => b.started_at) : [];
   const perDay: { date: string; minutes: number }[] = [];
+  const timed: { date: string; start?: string; minutes: number; what: string }[] = [];
   for (const raw of days) {
     const d = obj(raw);
     const date = checkDate(d.date, ctx, 'days[].date');
@@ -505,8 +545,19 @@ async function setPlanDays(a: Row, ctx: Ctx) {
         if (date > ex!.date) warnings.push(`${date}: ${subject.name}-Block nach dem Klausurtermin (${ex!.date}).`);
       }
       const note = b.note == null || b.note === '' ? '' : str(b.note, C.noteMax, `${date} note`);
+      let startTime: string | undefined;
+      if (b.start != null && b.start !== '') {
+        if (!ctx.betaTimes) bad(`${date}: Uhrzeiten gehören zur Beta „Block-Zeiten“, die ausgeschaltet ist (Eric schaltet sie unter Einstellungen → Claude ein). Lass start weg.`);
+        if (typeof b.start !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(b.start)) bad(`${date} start: Uhrzeit im Format HH:MM (z. B. 16:00).`);
+        startTime = b.start as string;
+      }
       sum += minutes;
-      rows.push({ id: crypto.randomUUID(), user_id: ctx.userId, date, subject_id: subject.id, exam_id: examId, minutes, note });
+      rows.push({ id: crypto.randomUUID(), user_id: ctx.userId, date, subject_id: subject.id, exam_id: examId, minutes, note, ...(startTime ? { start_time: startTime } : {}) });
+      timed.push({ date, start: startTime, minutes, what: subject.name });
+    }
+    for (const l of lockedAll.filter((x) => x.date === date)) {
+      sum += l.minutes;
+      timed.push({ date, start: clock(l.start_time), minutes: l.minutes, what: ctx.subjects.find((s) => s.id === l.subject_id)?.name ?? '?' });
     }
     if (sum > MAX_DAY_MIN) bad(`${date}: ${sum} Minuten an einem Tag sind zu viel (höchstens ${MAX_DAY_MIN}).`);
     if (sum > ctx.plan.dailyLimitMin) warnings.push(`${date} (${weekday(date)}): ${sum} min liegen über dem Tageslimit der App (${ctx.plan.dailyLimitMin} min).`);
@@ -514,7 +565,8 @@ async function setPlanDays(a: Row, ctx: Ctx) {
     perDay.push({ date, minutes: sum });
   }
   const dates = [...seen];
-  const existing = await ok<Row[]>(ctx.db.from('claude_plan_blocks').select('*').eq('user_id', ctx.userId).in('date', dates));
+  const lockedIds = new Set(lockedAll.map((l) => l.id));
+  const existing = (await ok<Row[]>(ctx.db.from('claude_plan_blocks').select('*').eq('user_id', ctx.userId).in('date', dates))).filter((e) => !lockedIds.has(e.id));
   const total = await ok<Row[]>(ctx.db.from('claude_plan_blocks').select('id').eq('user_id', ctx.userId));
   if (total.length - existing.length + rows.length > C.maxBlocksTotal) bad(`Zu viele Blöcke im Plan (höchstens ${C.maxBlocksTotal}). Lösche alte Tage mit clear_plan.`);
   if (existing.length) await ok(ctx.db.from('claude_plan_blocks').delete().eq('user_id', ctx.userId).in('id', existing.map((e) => e.id)));
@@ -525,6 +577,11 @@ async function setPlanDays(a: Row, ctx: Ctx) {
       throw new Error('Datenbankfehler: ' + error.message);
     }
   }
+  if (lockedAll.length) warnings.push(`${lockedAll.length} gestartete oder fertige ${lockedAll.length === 1 ? 'Block blieb' : 'Blöcke blieben'} unverändert (zählen zur Tagessumme). Sende bei solchen Tagen nur die übrigen Blöcke.`);
+  for (const d of dates) {
+    const slots = timed.filter((t) => t.date === d && t.start).map((t) => ({ ...t, from: Number(t.start!.slice(0, 2)) * 60 + Number(t.start!.slice(3)) })).sort((a, b) => a.from - b.from);
+    for (let i = 1; i < slots.length; i++) if (slots[i].from < slots[i - 1].from + slots[i - 1].minutes) warnings.push(`${d}: ${slots[i - 1].what} (${slots[i - 1].start}, ${slots[i - 1].minutes} min) und ${slots[i].what} (${slots[i].start}) überschneiden sich.`);
+  }
   const sorted = [...dates].sort();
   const minutesTotal = perDay.reduce((s, d) => s + d.minutes, 0);
   const undo: Row[] = [{ table: 'claude_plan_blocks', ...(rows.length ? { delete: rows.map((r) => ({ id: r.id })) } : {}), ...(existing.length ? { upsert: existing.map(snap) } : {}) }].filter((o) => o.delete || o.upsert);
@@ -533,10 +590,127 @@ async function setPlanDays(a: Row, ctx: Ctx) {
     saved: true,
     days: perDay.sort((x, y) => x.date.localeCompare(y.date)).map((d) => ({ date: d.date, weekday: weekday(d.date), plannedMin: d.minutes })),
     blocks: rows.length,
+    blockIds: ctx.betaTimes ? rows.map((r) => ({ id: r.id, date: r.date, subject: ctx.subjects.find((s) => s.id === r.subject_id)?.name, minutes: r.minutes, startTime: r.start_time })) : undefined,
     replacedBlocks: existing.length,
     warnings: [...warnings, ...(logWarning ? [logWarning] : [])],
     note: 'Eingetragen. Eric sieht es sofort im Plan und kann es unter Einstellungen → Claude zurücknehmen.',
   };
+}
+
+/* ---------- Beta Block-Zeiten: Block starten, beenden, zurücksetzen ---------- */
+
+function needBeta(ctx: Ctx): void {
+  if (!ctx.betaTimes) bad('Die Beta „Block-Zeiten“ ist ausgeschaltet. Eric schaltet sie in der Study App unter Einstellungen → Claude ein. Bis dahin gibt es kein Starten und Beenden von Blöcken.');
+}
+
+async function blockOf(ctx: Ctx, id: unknown): Promise<Row> {
+  const blockId = str(id, 80, 'blockId');
+  const b = await one(ctx.db.from('claude_plan_blocks').select('*').eq('user_id', ctx.userId).eq('id', blockId).maybeSingle());
+  if (!b || !ctx.subjects.some((s) => s.id === b.subject_id)) bad(`Block „${blockId}“ nicht gefunden (get_plan zeigt die Ids der Blöcke).`);
+  return b!;
+}
+
+const blockLabel = (b: Row, ctx: Ctx): string => `${ctx.subjects.find((s) => s.id === b.subject_id)?.name ?? '?'} ${b.minutes} min am ${b.date}`;
+
+async function startBlock(a: Row, ctx: Ctx) {
+  needBeta(ctx);
+  const b = await blockOf(ctx, a.blockId);
+  if (b.date !== ctx.today) bad(`Nur Blöcke von heute lassen sich starten (dieser ist vom ${b.date}). Verschiebe ihn vorher mit set_plan_days.`);
+  if (isFinished(b)) bad('Dieser Block ist schon fertig. Mit reset_block lässt er sich zurücksetzen und neu starten.');
+  if (b.started_at) {
+    return { saved: true, alreadyRunning: true, block: planBlockOut(b, ctx.subjects, true), note: 'Der Block läuft schon, die Startzeit bleibt.' };
+  }
+  const startedAt = new Date(nowMs()).toISOString();
+  await ok(ctx.db.from('claude_plan_blocks').update({ started_at: startedAt }).eq('user_id', ctx.userId).eq('id', b.id));
+  const others = (await ok<Row[]>(ctx.db.from('claude_plan_blocks').select('id, subject_id, minutes').eq('user_id', ctx.userId).eq('date', ctx.today).not('started_at', 'is', null).is('finished_at', null).neq('id', b.id))).length;
+  const logWarning = await logChange(ctx, 'start_block', `Block gestartet: ${blockLabel(b, ctx)}`, [{ table: 'claude_plan_blocks', upsert: [snap(b)] }]);
+  return {
+    saved: true,
+    block: planBlockOut({ ...b, started_at: startedAt }, ctx.subjects, true),
+    startedAt,
+    warnings: [...(others ? [`${others} anderer Block läuft noch. Beende ihn mit finish_block, sonst stimmt die Bilanz nicht.`] : []), ...(logWarning ? [logWarning] : [])],
+    note: 'Gestartet. Der Server misst jetzt die Zeit. Rufe finish_block auf, sobald Eric fertig ist.',
+  };
+}
+
+async function finishBlock(a: Row, ctx: Ctx) {
+  needBeta(ctx);
+  const T = C.times;
+  const b = await blockOf(ctx, a.blockId);
+  if (b.date < addDays(ctx.today, -1) || b.date > ctx.today) bad(`Nur Blöcke von heute oder gestern lassen sich beenden (dieser ist vom ${b.date}).`);
+  if (isFinished(b)) bad('Dieser Block ist schon fertig. Mit reset_block lässt er sich zurücksetzen.');
+  const pauseMin = a.pauseMin == null ? 0 : int(a.pauseMin, 0, T.maxPauseMin, 'pauseMin');
+  const now = nowMs();
+  let actual: number;
+  let startedMs: number;
+  let source: 'gemessen' | 'genannt';
+  if (a.minutes != null) {
+    actual = int(a.minutes, 0, T.maxActualMin, 'minutes');
+    source = 'genannt';
+    startedMs = b.started_at ? Date.parse(b.started_at) : now - actual * 60_000;
+  } else {
+    if (!b.started_at) bad('Dieser Block wurde nicht gestartet, die Zeit lässt sich nicht messen. Frage Eric, wie lange er gebraucht hat, und gib sie als minutes an.');
+    startedMs = Date.parse(b.started_at);
+    actual = Math.max(0, Math.round((now - startedMs) / 60_000 - pauseMin));
+    source = 'gemessen';
+    const limit = Math.min(T.maxActualMin, Math.max(b.minutes * T.overrunFactor, b.minutes + T.overrunSlackMin));
+    if (actual > limit) {
+      return {
+        saved: false,
+        needsMinutes: true,
+        measuredMin: actual,
+        message: `Gemessen wären ${actual} min bei ${b.minutes} min Plan, das ist unglaubhaft (wahrscheinlich wurde „fertig“ nicht gesagt). Frage Eric, wie lange er wirklich gebraucht hat, und rufe finish_block erneut mit minutes auf.`,
+      };
+    }
+  }
+  const finishedAt = new Date(now).toISOString();
+  const startedAt = new Date(startedMs).toISOString();
+  const patch = { started_at: startedAt, finished_at: finishedAt, actual_minutes: actual };
+  await ok(ctx.db.from('claude_plan_blocks').update(patch).eq('user_id', ctx.userId).eq('id', b.id));
+
+  // Die Zeit zählt auch als Lernzeit (Serie, Wochenrückblick, Realitätscheck), außer der App-Timer lief für das Fach parallel (nie doppelt zählen)
+  const undo: Row[] = [{ table: 'claude_plan_blocks', upsert: [snap(b)] }];
+  let countedAs: 'lernzeit' | 'timer_lief_parallel' | 'keine_zeit' = 'lernzeit';
+  if (actual === 0) countedAs = 'keine_zeit';
+  else {
+    const overlap = await ok<Row[]>(ctx.db.from('focus_sessions').select('id').eq('user_id', ctx.userId).eq('subject_id', b.subject_id).neq('id', `cb:${b.id}`).gte('ended_at', startedAt).lte('started_at', finishedAt).limit(1));
+    if (overlap.length) countedAs = 'timer_lief_parallel';
+    else {
+      await ok(ctx.db.from('focus_sessions').upsert({ id: `cb:${b.id}`, user_id: ctx.userId, subject_id: b.subject_id, started_at: startedAt, ended_at: finishedAt, minutes: actual }, { onConflict: 'id' }));
+      undo.push({ table: 'focus_sessions', delete: [{ id: `cb:${b.id}` }] });
+    }
+  }
+  const delta = b.minutes - actual;
+  const logWarning = await logChange(ctx, 'finish_block', `Block beendet: ${blockLabel(b, ctx)}, gebraucht ${actual} min (${delta >= 0 ? '+' : '−'}${Math.abs(delta)} min)`, undo);
+  const dayBlocks = (await ok<Row[]>(ctx.db.from('claude_plan_blocks').select('*').eq('user_id', ctx.userId).eq('date', b.date))).filter((x) => ctx.subjects.some((s) => s.id === x.subject_id));
+  return {
+    saved: true,
+    block: planBlockOut({ ...b, ...patch }, ctx.subjects, true),
+    plannedMin: b.minutes,
+    actualMin: actual,
+    minutesSource: source,
+    deltaMin: delta,
+    verdict: delta === 0 ? 'genau im Plan' : delta > 0 ? `${delta} min schneller als geplant (Plus)` : `${-delta} min länger als geplant (Minus)`,
+    dayBalance: { date: b.date, ...balanceOut(dayBlocks) },
+    countedAs,
+    warnings: logWarning ? [logWarning] : [],
+    note: 'Beendet. Sag Eric kurz, wie der Block lief und wie die Tagesbilanz jetzt steht (Plus oder Minus).',
+  };
+}
+
+async function resetBlock(a: Row, ctx: Ctx) {
+  needBeta(ctx);
+  const b = await blockOf(ctx, a.blockId);
+  if (!b.started_at) bad('Dieser Block wurde nie gestartet, es gibt nichts zurückzusetzen.');
+  const undo: Row[] = [{ table: 'claude_plan_blocks', upsert: [snap(b)] }];
+  await ok(ctx.db.from('claude_plan_blocks').update({ started_at: null, finished_at: null, actual_minutes: null }).eq('user_id', ctx.userId).eq('id', b.id));
+  const sess = await ok<Row[]>(ctx.db.from('focus_sessions').select('*').eq('user_id', ctx.userId).eq('id', `cb:${b.id}`));
+  if (sess.length) {
+    await ok(ctx.db.from('focus_sessions').delete().eq('user_id', ctx.userId).eq('id', `cb:${b.id}`));
+    undo.push({ table: 'focus_sessions', upsert: sess.map(snap) });
+  }
+  const logWarning = await logChange(ctx, 'reset_block', `Block zurückgesetzt: ${blockLabel(b, ctx)}`, undo);
+  return { saved: true, warnings: logWarning ? [logWarning] : [], note: 'Zurückgesetzt, der Block ist wieder offen.' };
 }
 
 async function clearPlan(a: Row, ctx: Ctx) {
@@ -862,6 +1036,7 @@ const TOOLS: Tool[] = [
                     minutes: { type: 'integer' },
                     examId: { type: 'string', description: 'optional: Id aus get_exams (für den Realitätscheck der Klausur)' },
                     note: { type: 'string', description: `was zu tun ist, kurz (ein Satz, etwa 80 Zeichen, hart begrenzt auf ${C.noteMax})` },
+                    start: { type: 'string', description: 'optional, nur mit Beta Block-Zeiten: Uhrzeit HH:MM (Berliner Zeit), reine Anzeige und Planungshilfe' },
                   },
                   required: ['subjectId', 'minutes'],
                   additionalProperties: false,
@@ -877,6 +1052,38 @@ const TOOLS: Tool[] = [
       additionalProperties: false,
     },
     run: setPlanDays,
+  },
+  {
+    name: 'start_block',
+    write: true,
+    description:
+      'Beta Block-Zeiten: einen Block von HEUTE starten, wenn Eric jetzt mit ihm anfängt (er sagt „los“). Der Server merkt sich die Startzeit und misst damit die Zeit. Braucht Erics einmal erteilte Erlaubnis für Block-Zeiten (siehe Anweisungen), kein Ja je Block. Die blockId steht in get_plan und overview. Nur aufrufen, wenn der Block wirklich beginnt.',
+    inputSchema: { type: 'object', properties: { blockId: { type: 'string', description: 'Id des Blocks aus get_plan oder overview' } }, required: ['blockId'], additionalProperties: false },
+    run: startBlock,
+  },
+  {
+    name: 'finish_block',
+    write: true,
+    description:
+      'Beta Block-Zeiten: einen Block beenden, sobald Eric fertig ist. Der Server rechnet Ende minus Start (minus pauseMin) und trägt die gebrauchte Zeit ein; die Differenz zum Plan ist die Bilanz (60 min geplant, 70 gebraucht = 10 min Minus; 50 gebraucht = 10 min Plus). Die Zeit zählt auch als Lernzeit. Mit minutes gibst du die echte Zeit selbst an (wenn Eric sie nennt, der Block nicht gestartet wurde oder die Messung unglaubhaft war). Kein Ja je Block nötig (siehe Anweisungen). Sag Eric danach kurz die Differenz und die Tagesbilanz.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        blockId: { type: 'string' },
+        minutes: { type: 'integer', description: `optional: tatsächlich gebrauchte Minuten (0 bis ${C.times.maxActualMin}), ersetzt die Messung` },
+        pauseMin: { type: 'integer', description: `optional: Pause in Minuten, die von der gemessenen Zeit abgezogen wird (höchstens ${C.times.maxPauseMin})` },
+      },
+      required: ['blockId'],
+      additionalProperties: false,
+    },
+    run: finishBlock,
+  },
+  {
+    name: 'reset_block',
+    write: true,
+    description: 'Beta Block-Zeiten: einen gestarteten oder fertigen Block zurücksetzen (Start, Ende und gebrauchte Zeit weg, die eingetragene Lernzeit auch). Nur nach Erics ausdrücklichem Wunsch, etwa wenn er sich vertippt hat.' + CONFIRM,
+    inputSchema: { type: 'object', properties: { blockId: { type: 'string' } }, required: ['blockId'], additionalProperties: false },
+    run: resetBlock,
   },
   {
     name: 'clear_plan',
@@ -973,8 +1180,9 @@ const INSTRUCTIONS = [
   'PLANEN (so läuft es immer): 1) Lies die Lage (overview, get_exams, get_plan, get_sessions, get_schedule für Schulschluss und Freistunden, bei Bedarf get_tasks, get_notes, get_grades). 2) Frage nach, was du nicht weißt (wie viel Zeit hat Eric wirklich, welche Tage, was ist ihm wichtig). 3) Mach DEINEN EIGENEN Plan: Minuten je Tag und Fach mit einer Notiz, was zu tun ist, realistisch zu Stundenplan, Energie und bisherigem Lernstand, nach Erics Wünschen. 4) ERST DANACH rufst du `get_app_suggestion` auf und sagst Eric, was die App vorschlägt und wo sie von dir abweicht. Der Vorschlag der App ist NACHRANGIG: hinterfrage ihn kritisch (Gesamtzeit zu hoch oder zu niedrig? Gleichverteilung statt Rhythmus? kennt keinen Alltag und keine Energie?), er ersetzt nie deinen Plan. Sagt Eric, er braucht weniger Zeit, gilt das. Rufe den Vorschlag nicht vorher und nicht zur Orientierung ab. 5) Eric sagt, welcher Plan gilt oder was geändert wird. 6) Erst nach seinem ausdrücklichen Ja schreibst du.',
   'SCHREIBEN (set_plan_days, clear_plan, set_plan_frame, change_tasks, change_exam, change_topics, change_subject): NUR wenn Eric es ausdrücklich verlangt oder bestätigt hat („trag das ein“, „ja, mach das“), nachdem du ihm die konkrete Änderung in Worten genannt hast. Nie auf eigene Initiative, nie aus Annahmen. Ein Auftrag pro bestätigter Änderung, nicht doppelt senden. Fasse danach kurz zusammen, was du eingetragen hast.',
   'Anders als bei Overload wird hier SOFORT geschrieben, nicht vorgemerkt: Eric sieht es gleich im Plan und kann jede Änderung 14 Tage lang unter Einstellungen → Claude zurücknehmen. Sag „eingetragen“, wenn das Werkzeug `saved: true` meldet, sonst nicht.',
-  'Plan: Ein Block hat Fach, Minuten (Vielfaches von 5) und eine Notiz, keine Uhrzeiten. `set_plan_days` ersetzt jeden genannten Tag komplett; nicht genannte Tage bleiben, ein Tag ohne Block gilt als lernfrei. Vergangene Tage lassen sich nicht ändern. Halte den Plan übersichtlich: je Fach und Tag möglichst ein Block, Notizen kurz (ein Satz, etwa 80 Zeichen), Details gehören in den Chat, nicht in die App. Plane Wiederholung und Pausen ein und nimm lieber weniger, dafür sicher machbare Tage. Der Planrahmen (set_plan_frame) steuert nur den Vorschlag der App.',
+  'Plan: Ein Block hat Fach, Minuten (Vielfaches von 5) und eine Notiz, Uhrzeiten nur mit der Beta Block-Zeiten. `set_plan_days` ersetzt jeden genannten Tag komplett; nicht genannte Tage bleiben, ein Tag ohne Block gilt als lernfrei. Vergangene Tage lassen sich nicht ändern. Halte den Plan übersichtlich: je Fach und Tag möglichst ein Block, Notizen kurz (ein Satz, etwa 80 Zeichen), Details gehören in den Chat, nicht in die App. Plane Wiederholung und Pausen ein und nimm lieber weniger, dafür sicher machbare Tage. Der Planrahmen (set_plan_frame) steuert nur den Vorschlag der App.',
   'Fächer: Nutze nur Ids aus get_subjects (je nach Modus Schule oder Studium). Klausuren aus Lanis haben einen Termin der Schule; verschiebst du ihn, gilt Erics Termin vor Lanis. Bewusst NICHT möglich: Klausuren anlegen oder löschen, Fächer anlegen oder löschen, Karteikarten, Korrekturen, Konto und Einstellungen.',
+  'BETA BLOCK-ZEITEN (nur wenn `overview.blockTimes.enabled` true ist, sonst ignorieren und Eric nicht damit belästigen): Blöcke dürfen eine Uhrzeit haben (`start`, HH:MM, Berliner Zeit; nur Anzeige, du kennst Stundenplan und Freistunden aus get_schedule und vermeidest Überschneidungen). Wenn Eric mit dir einen Block durcharbeitet, machst du das SELBSTSTÄNDIG und ohne extra Rückfrage (Eric hat das mit dem Einschalten der Beta erlaubt): `start_block`, sobald er beginnt („los“), `finish_block`, sobald er fertig ist; der Server misst die Zeit, du schätzt nie selbst. Die Bilanz ist Plan minus Ist: 60 min geplant und 70 gebraucht sind 10 min im Minus, 50 gebraucht sind 10 min im Plus; die Tagesbilanz ist die Summe der fertigen Blöcke (offene zählen nicht, kein Übertrag auf den nächsten Tag). Sag Eric nach jedem beendeten Block kurz die Differenz und die Tagesbilanz. Meldet `finish_block` `needsMinutes`, frag ihn nach der echten Zeit. Nur Blöcke von heute startest du; ändere beim Umplanen eines Tages mit gestarteten oder fertigen Blöcken nur die übrigen (die anderen bleiben). Diese Erlaubnis gilt nur für start_block und finish_block, alles andere braucht weiter Erics Ja. Die Zeit ist eine Orientierung, kein Urteil: bewerte Eric nicht für Plus oder Minus.',
   'Keine Gesundheits- oder Diagnoseratschläge; Energie und Schlaf aus overview nur als Hinweis auf Erholung benutzen.',
 ].join('\n');
 

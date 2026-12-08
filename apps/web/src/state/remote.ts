@@ -9,7 +9,7 @@ import type { Action, AppState, Checkin, DayOverride, FitnessDay, FocusSession, 
 
 export type RemoteData = Pick<
   AppState,
-  'onboarded' | 'profile' | 'subjects' | 'exams' | 'plan' | 'timer' | 'sessions' | 'tasks' | 'checkins' | 'fitness' | 'dayOverrides' | 'topics' | 'timetable' | 'timetableAt' | 'substitutions' | 'substitutionsAt' | 'absences' | 'absencesAt' | 'claudePlan' | 'homework' | 'homeworkAt' | 'notes' | 'cards' | 'examReviews' | 'rubrics' | 'practiceExams' | 'abiturPlan' | 'grades' | 'gradeSettings' | 'taskStyles' | 'account' | 'study' | 'results' | 'deadlines' | 'events'
+  'onboarded' | 'profile' | 'subjects' | 'exams' | 'plan' | 'timer' | 'sessions' | 'tasks' | 'checkins' | 'fitness' | 'dayOverrides' | 'topics' | 'timetable' | 'timetableAt' | 'substitutions' | 'substitutionsAt' | 'absences' | 'absencesAt' | 'claudePlan' | 'betaBlockTimes' | 'homework' | 'homeworkAt' | 'notes' | 'cards' | 'examReviews' | 'rubrics' | 'practiceExams' | 'abiturPlan' | 'grades' | 'gradeSettings' | 'taskStyles' | 'account' | 'study' | 'results' | 'deadlines' | 'events'
 >;
 
 function ok<T extends { error: { message: string } | null }>(res: T): T {
@@ -459,6 +459,7 @@ export async function loadRemote(
     })),
     fitness: fi.data,
     claudePlan: cb.error ? [] : readClaudeBlocks(cb.data),
+    betaBlockTimes: pl.data?.claude_times === true,
     dayOverrides: (ov.error ? [] : ov.data ?? []).map((r) => ({ date: r.date, capacityMin: r.capacity_min })),
     topics: (tp.error ? [] : tp.data ?? []).map((r) => ({ id: r.id, examId: r.exam_id, title: r.title, done: r.done })),
     timetable: null,
@@ -658,6 +659,7 @@ export function pickRemote(s: AppState): RemoteData {
     fitness: s.fitness,
     dayOverrides: s.dayOverrides,
     claudePlan: s.claudePlan,
+    betaBlockTimes: s.betaBlockTimes,
     topics: s.topics,
     timetable: s.timetable,
     timetableAt: s.timetableAt,
@@ -718,6 +720,8 @@ export async function persist(action: Action, next: AppState, userId: string): P
     case 'removeClaudeBlock':
       ok(await supabase.from('claude_plan_blocks').delete().eq('id', action.id));
       return;
+    case 'setBetaBlockTimes':
+      return upsert('plan_settings', { ...planRow(userId, next.plan), claude_times: action.on });
     case 'setTimetable':
       return upsert('lanis_snapshots', { user_id: userId, kind: 'timetable', data: action.timetable, fetched_at: action.at }, 'user_id,kind');
     case 'setSubstitutions':

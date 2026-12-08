@@ -508,6 +508,13 @@ export const CONFIG = {
     readLimit: { sessionsDays: 28, notes: 12, grades: 400 },
     maxOutputChars: 60_000,
     dailyLimitMin: { min: 30, max: 600 }, // Tageslimit, das Claude setzen darf
+    // Beta Block-Zeiten: ein Block wird im Chat gestartet und beendet, der Server misst die Zeit
+    times: {
+      maxActualMin: 720, // gebrauchte Minuten eines Blocks höchstens
+      maxPauseMin: 240, // abziehbare Pause
+      overrunFactor: 3, // gemessene Zeit über dem Dreifachen des Plans (und mehr als overrunSlackMin darüber) ist unglaubhaft
+      overrunSlackMin: 60,
+    },
     // Das Verhältnis aus Plan und Ist: so viele Tage bleibt der Vorschlag der App gültig, bevor er als veraltet gilt
     suggestionStaleHours: 36,
   },

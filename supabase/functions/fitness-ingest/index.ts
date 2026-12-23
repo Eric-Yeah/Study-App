@@ -14,6 +14,7 @@
 // - Gespeichert wird nur diese kleine Zusammenfassung (Anzahl, Minuten, Art, Schlaf, Belastung), keine Trainingsdetails.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { isActiveAccount } from '../_shared/activeAccount.ts';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -56,6 +57,7 @@ Deno.serve(async (req) => {
   // Höchstens 30 Sendungen je Verbindung und Stunde (Overload sendet höchstens alle 2 Minuten und meist viel seltener)
   const { data: allowed } = await db.rpc('rate_hit', { p_key: `fitness:${link.id}`, p_max: 30, p_window_seconds: 3600 });
   if (allowed !== true) return json({ error: 'rate_limited' }, 429);
+  if (!(await isActiveAccount(db, link.user_id))) return json({ error: 'unauthorized' }, 401); // gesperrtes Konto
 
   let body: { days?: unknown };
   try {

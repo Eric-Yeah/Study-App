@@ -12,7 +12,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { CARDS_SCHEMA, cardsPrompt, cardsUserContent, hasCardContent, parseGeneratedCards, type CardDifficulty, type NoteForCards } from '../_shared/cardsAi.ts';
 import { CONFIG } from '../_shared/config.ts';
-import { GateError, openGate } from '../_shared/gate.ts';
+import { GateError, openGate, type Gate } from '../_shared/gate.ts';
 import { languageRule } from '../_shared/languages.ts';
 
 const API_URL = 'https://api.groq.com/openai/v1/chat/completions';
@@ -23,12 +23,13 @@ const CORS = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
-type ErrorCode = 'bad_request' | 'unauthorized' | 'not_allowed' | 'daily_limit' | 'not_found' | 'no_content' | 'rate_limit' | 'bad_key' | 'unavailable' | 'invalid_json' | 'truncated' | 'not_configured' | 'request_failed';
+type ErrorCode = 'bad_request' | 'unauthorized' | 'not_allowed' | 'busy' | 'daily_limit' | 'not_found' | 'no_content' | 'rate_limit' | 'bad_key' | 'unavailable' | 'invalid_json' | 'truncated' | 'not_configured' | 'request_failed';
 
 const FAILURES: Record<ErrorCode, { status: number; message: string }> = {
   bad_request: { status: 400, message: 'Die Anfrage war unvollständig. Bitte versuche es noch einmal.' },
   unauthorized: { status: 401, message: 'Bitte melde dich neu an.' },
   not_allowed: { status: 403, message: 'Diese KI-Funktion ist für dein Konto nicht freigeschaltet.' },
+  busy: { status: 409, message: 'Es läuft schon eine KI-Anfrage von dir. Warte kurz, bis sie fertig ist.' },
   daily_limit: { status: 429, message: 'Für heute sind die KI-Karten aufgebraucht. Morgen geht es wieder.' },
   not_found: { status: 404, message: 'Die Notiz wurde nicht gefunden.' },
   no_content: { status: 422, message: 'Diese Notiz hat noch zu wenig Inhalt für Karten. Es braucht eine Zusammenfassung mit mindestens zwei Einträgen.' },
@@ -56,6 +57,7 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'bad_request', message: FAILURES.bad_request.message }, 405);
 
+  let gate: Gate | null = null;
   try {
     const apiKey = Deno.env.get('GROQ_API_KEY');
     if (!apiKey) throw new Failure('not_configured');
@@ -69,8 +71,9 @@ Deno.serve(async (req) => {
     if (!auth?.user) throw new Failure('unauthorized');
     const userId = auth.user.id;
     const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
-    const gate = await openGate(admin, userId, 'cards').catch((e) => {
-      throw e instanceof GateError ? new Failure(e.code === 'busy' ? 'rate_limit' : 'not_allowed') : e;
+    // lock: höchstens eine Anfrage je Konto gleichzeitig, sonst zählt das Tageslimit unten zu spät
+    gate = await openGate(admin, userId, 'cards', { lock: true }).catch((e) => {
+      throw e instanceof GateError ? new Failure(e.code) : e;
     });
     // Freunde: Tageslimit je Konto, damit niemand das kostenlose Kontingent von Groq für alle aufbraucht (app_settings.cards_daily_limit)
     if (!gate.isAdmin) {
@@ -79,8 +82,9 @@ Deno.serve(async (req) => {
       const limit = Number.isFinite(set) && set >= 0 ? set : CONFIG.access.cardsDailyLimit;
       const since = new Date();
       since.setUTCHours(0, 0, 0, 0);
-      const { count } = await admin.from('ai_log').select('id', { count: 'exact', head: true }).eq('user_id', userId).eq('kind', 'cards').eq('status', 'ok').gte('at', since.toISOString());
-      if ((count ?? 0) >= limit) throw new Failure('daily_limit');
+      const { count, error: countError } = await admin.from('ai_log').select('id', { count: 'exact', head: true }).eq('user_id', userId).eq('kind', 'cards').eq('status', 'ok').gte('at', since.toISOString());
+      if (countError || count === null) throw new Failure('unavailable'); // ohne Zähler keine Grenze
+      if (count >= limit) throw new Failure('daily_limit');
     }
 
     let body: { noteId?: unknown; existingFronts?: unknown; difficulty?: unknown };
@@ -189,5 +193,7 @@ Deno.serve(async (req) => {
     if (e instanceof Failure) return json({ error: e.code, message: e.message }, FAILURES[e.code].status);
     console.error('generate-cards', e instanceof Error ? e.message : e);
     return json({ error: 'unavailable', message: FAILURES.unavailable.message }, 503);
+  } finally {
+    await gate?.end();
   }
 });

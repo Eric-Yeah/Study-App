@@ -5,7 +5,7 @@ const TOKEN = 'FOC-ABCDEFGHJKLMNPQRSTUVWXYZ234567';
 const HASH = createHash('sha256').update(TOKEN).digest('hex');
 const MIN = 60_000;
 const db = {
-  settings: null, timer: null, days: [], upserts: [], deletes: [], touched: 0, lastUsed: null, hits: [], limited: false, failSave: false, queries: [],
+  settings: null, timer: null, days: [], upserts: [], deletes: [], touched: 0, lastUsed: null, hits: [], limited: false, failSave: false, queries: [], status: 'active',
 };
 globalThis.__cc = () => ({
   rpc: async (name, args) => { assert.equal(name, 'rate_hit'); db.hits.push(args); return { data: !db.limited }; },
@@ -17,6 +17,7 @@ globalThis.__cc = () => ({
       eq: (c, v) => { f[c] = v; return o; },
       maybeSingle: async () => {
         if (table === 'focus_links') return f.token_hash === HASH ? { data: { id: 'l1', user_id: UID, last_used_at: db.lastUsed } } : { data: null };
+        if (table === 'accounts') { assert.equal(f.user_id, UID); return { data: { status: db.status } }; }
         if (table === 'focus_block_settings') return { data: f.user_id === UID && db.settings !== null ? { data: db.settings } : null };
         if (table === 'timer_state') return { data: f.user_id === UID && db.timer !== null ? { state: db.timer } : null };
         if (table === 'focus_block_days') return { data: db.days.find((d) => d.user_id === f.user_id && d.date === f.date) ?? null };
@@ -54,6 +55,9 @@ reset(); [st] = await call({}, null); assert.equal(st, 401);
 [st] = await call({}, TOKEN, 'GET'); assert.equal(st, 405);
 [st] = await call({}, 'x'.repeat(201)); assert.equal(st, 401);
 assert.equal(db.hits.length, 0); assert.equal(db.queries.filter((t) => t !== 'focus_links').length, 0); ok('ohne oder mit falschem Code abgewiesen, nur POST, nichts angefasst');
+
+reset(); db.settings = on(); db.timer = focus(); db.status = 'blocked'; [st, b] = await call({ report: { date: '2026-11-28', hides: 3, overrides: 1 } }); assert.equal(st, 401); assert.equal(b.apps, undefined); assert.equal(db.upserts.length, 0); db.status = 'active';
+ok('gesperrtes Konto: der Code gilt nicht mehr, nichts wird gespeichert');
 
 // --- laufender Fokus sperrt ---
 reset(); db.settings = on({ level: 'strict', waitSeconds: 30 }); db.timer = focus();

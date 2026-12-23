@@ -6,7 +6,13 @@ const notes = {
 };
 const logs = [];
 const acc = { row: { status: 'active', is_admin: true, ai_features: [] }, todayOk: 0, limit: 30 };
+const lock = { busy: false, held: 0, begins: 0 };
 globalThis.__cc = (_u, _k, opts) => ({
+  rpc: async (name, args) => {
+    assert.equal(args.p_user, UID);
+    if (name === 'ai_begin') { if (lock.busy) return { data: false }; lock.begins++; lock.held++; return { data: true }; }
+    assert.equal(name, 'ai_end'); lock.held--; return { data: null };
+  },
   auth: { getUser: async () => ({ data: { user: opts?.global?.headers?.Authorization === 'Bearer good' ? { id: UID } : null } }) },
   from: (table) => {
     const f = {};
@@ -22,7 +28,7 @@ globalThis.__cc = (_u, _k, opts) => ({
       },
       then: (res) => {
         if (table === 'accounts') return Promise.resolve({ data: [{ user_id: 'admin-id' }] }).then(res);
-        if (table === 'ai_log') { assert.equal(f.user_id, UID); assert.equal(f.kind, 'cards'); assert.equal(f.status, 'ok'); assert.ok(f.at); return Promise.resolve({ count: acc.todayOk }).then(res); }
+        if (table === 'ai_log') { assert.equal(f.user_id, UID); assert.equal(f.kind, 'cards'); assert.equal(f.status, 'ok'); assert.ok(f.at); return Promise.resolve(acc.countFails ? { count: null, error: { message: 'x' } } : { count: acc.todayOk }).then(res); }
         return Promise.resolve({ data: [] }).then(res);
       },
     };
@@ -91,4 +97,9 @@ acc.limit = 0; acc.todayOk = 0; [st, b] = await call({ noteId: 'note1' }); asser
 ok('Freund mit KI-Karten: Tageslimit aus den Einstellungen, danach nichts mehr an Groq');
 acc.row = { status: 'active', is_admin: true, ai_features: [] }; acc.todayOk = 500; script = [reply(good)]; [st] = await call({ noteId: 'note1' }); assert.equal(st, 200);
 ok('Admin: alle Funktionen, kein Tageslimit');
+assert.equal(lock.held, 0); assert.ok(lock.begins > 0); ok('jede Sperre wird wieder freigegeben, auch nach Fehlern');
+lock.busy = true; calls.length = 0; [st, b] = await call({ noteId: 'note1' }); assert.equal(st, 409); assert.equal(b.error, 'busy'); assert.equal(calls.length, 0); lock.busy = false;
+ok('höchstens eine Anfrage je Konto gleichzeitig');
+acc.row = { status: 'active', is_admin: false, ai_features: ['cards'] }; acc.countFails = true; [st, b] = await call({ noteId: 'note1' }); assert.equal(st, 503); assert.equal(calls.length, 0); assert.equal(lock.held, 0); acc.countFails = false;
+ok('ist der Zähler nicht lesbar, geht nichts an Groq');
 console.log(`alle ${n} Gruppen bestanden`);

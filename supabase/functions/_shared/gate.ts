@@ -49,7 +49,9 @@ export async function openGate(admin: Db, userId: string, feature: AiFeature, op
   const usage = async () => {
     let q = admin.from('ai_usage').select('user_id, model, requests, input_tokens, output_tokens').eq('month', month);
     if (access.isAdmin) q = q.eq('user_id', userId);
-    const { data: rows } = await q;
+    const { data: rows, error } = await q;
+    // Ohne Zählerstand gibt es keine Grenze, dann lieber keine Anfrage
+    if (error) throw new Error('ai_usage nicht lesbar: ' + error.message);
     const mine = budgetRows(((rows ?? []) as BudgetUsageRow[]).map((r) => ({ ...r, user_id: String(r.user_id ?? userId) })), userId, access.isAdmin, adminIds);
     return { requests: mine.reduce((n, r) => n + Number(r.requests ?? 0), 0), spent: spentUsd(mine, CONFIG.ai.prices) };
   };

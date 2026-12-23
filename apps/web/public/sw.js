@@ -34,7 +34,7 @@ self.addEventListener('notificationclick', (e) => {
     (async () => {
       const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       for (const c of list) {
-        if ('focus' in c) {
+        if (c.url.startsWith(self.registration.scope) && 'focus' in c) {
           try {
             c.postMessage({ studyNotify: u });
           } catch (x) {

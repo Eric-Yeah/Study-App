@@ -44,6 +44,7 @@ globalThis.__cc = (_u, key, opts) => {
           if (table === 'admin_attempts') state.attempts[q.filters.user_id] = { ...state.attempts[q.filters.user_id], ...q.row };
           return Promise.resolve({ error: null }).then(res);
         }
+        if (table === 'rate_limits' && q.ops.includes('delete')) { assert.equal(q.filters.key, `adminpw:${UID}`); state.tries = 0; }
         if (q.ops.includes('delete')) return Promise.resolve({ error: null }).then(res);
         if (q.head) return Promise.resolve({ count: failCounts ? null : counts[table], error: failCounts ? { message: 'x' } : null }).then(res);
         return Promise.resolve({ data: data[table] ?? [] }).then(res);
@@ -57,7 +58,9 @@ globalThis.__cc = (_u, key, opts) => {
       admin: { deleteUser: async (id) => { assert.equal(service, true); state.deleted.push(id); return { error: null }; } },
     },
     from: builder,
-    rpc: async (name, args) => { assert.equal(service, true); assert.equal(name, 'admin_account_stats'); assert.match(args.p_month, /^\d{4}-\d{2}$/); return { data: [{ id: FRIEND, email: 'f@x.de', status: 'pending' }], error: null }; },
+    rpc: async (name, args) => { assert.equal(service, true);
+      if (name === 'rate_hit') { assert.equal(args.p_key, `adminpw:${UID}`); state.tries = (state.tries ?? 0) + 1; return { data: state.tries <= args.p_max }; }
+      assert.equal(name, 'admin_account_stats'); assert.match(args.p_month, /^\d{4}-\d{2}$/); return { data: [{ id: FRIEND, email: 'f@x.de', status: 'pending' }], error: null }; },
     storage: { from: (bucket) => ({
       list: async (folder) => { queries.push({ storage: bucket, folder, service }); return { data: bucket === 'documents' ? [{ name: 'a.pdf', metadata: { size: 1000 } }, { name: 'b.pdf', metadata: { size: 500 } }] : [{ name: 'c.jpg', metadata: { size: 200 } }], error: null }; },
       remove: async (paths) => { assert.equal(service, true); state.removed.push(...paths.map((p) => `${bucket}:${p}`)); return { error: null }; },
@@ -76,7 +79,7 @@ assert.equal(st, 200); assert.equal(b.usage.length, 1); assert.equal(b.log.lengt
 assert.deepEqual(b.counts, counts); assert.deepEqual(b.storage.documents, { files: 2, bytes: 1500 }); assert.deepEqual(b.storage.worksheets, { files: 1, bytes: 200 });
 assert.deepEqual(b.secrets, { anthropic: true, groq: false }); assert.ok(Date.parse(b.serverTime) > 0);
 ok('Admin mit richtigem Passwort: eigener Bericht (Verbrauch, Protokoll, Zählungen, Speicher, Schlüssel)');
-assert.ok(queries.filter((q) => q.table && !['accounts', 'admin_attempts'].includes(q.table)).every((q) => q.filters.user_id === UID));
+assert.ok(queries.filter((q) => q.table && !['accounts', 'admin_attempts', 'rate_limits'].includes(q.table)).every((q) => q.filters.user_id === UID));
 assert.ok(queries.filter((q) => q.folder).every((q) => q.folder === UID)); assert.ok(queries.every((q) => q.service));
 ok('der eigene Bericht fragt nur das eigene Konto ab');
 assert.ok(JSON.stringify(b).indexOf('geheim') < 0); ok('das Passwort steht nicht in der Antwort');
@@ -93,11 +96,17 @@ for (let i = 1; i <= 4; i++) { [st, b] = await call({ password: 'falsch' }); ass
 [st, b] = await call({ password: 'falsch' }); assert.equal(st, 403); assert.ok(b.message.includes('15 Minuten gesperrt')); assert.ok(Date.parse(state.attempts[UID].locked_until) > Date.now());
 [st, b] = await call({ password: 'geheim' }); assert.equal(st, 429); assert.equal(b.error, 'locked'); assert.ok(!('usage' in b));
 ok('nach 5 falschen Passwörtern 15 Minuten gesperrt, auch das richtige Passwort hilft dann nicht');
+state.tries = 0; // Zeitfenster von rate_hit abgelaufen
 state.attempts[UID] = { failed: 2, locked_until: new Date(Date.now() - 1000).toISOString() };
 [st, b] = await call({ password: 'geheim' }); assert.equal(st, 200); assert.deepEqual(state.attempts[UID], { failed: 0, locked_until: null });
 ok('nach Ablauf der Sperre geht es wieder, der Zähler wird zurückgesetzt');
 [st] = await call({ password: '' }); assert.equal(st, 403); [st] = await call({}); assert.equal(st, 403); [st] = await call({ password: 42 }); assert.equal(st, 403); state.attempts = {};
 ok('leeres, fehlendes und falsch typisiertes Passwort zählen als falsch');
+
+// Viele Anfragen auf einmal: nur die ersten 5 werden überhaupt verglichen
+state.tries = 0; const many = await Promise.all(Array.from({ length: 20 }, () => call({ password: 'falsch' })));
+assert.equal(many.filter(([s]) => s === 403).length, 5); assert.equal(many.filter(([s, x]) => s === 429 && x.error === 'locked').length, 15); state.attempts = {}; state.tries = 0;
+ok('auch 20 gleichzeitige Anfragen bekommen nur 5 Versuche');
 
 // --- Konten ---
 [st, b] = await call({ password: 'geheim', op: 'accounts' }); assert.equal(st, 200); assert.equal(b.accounts[0].email, 'f@x.de'); assert.deepEqual(b.settings, { friendsBudgetUsd: 3, cardsDailyLimit: 30 }); assert.match(b.month, /^\d{4}-\d{2}$/);

@@ -14,6 +14,7 @@
 // Alle Grenzen stehen in CONFIG.claude (_shared/config.ts, Quelle packages/core/src/config.ts).
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { isActiveAccount } from '../_shared/activeAccount.ts';
 import { CONFIG } from '../_shared/config.ts';
 
 const C = CONFIG.claude;
@@ -1293,6 +1294,7 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return reply(405, { error: 'Nur POST' });
   const { data: allowed } = await db.rpc('rate_hit', { p_key: `claude:${link.id}`, p_max: C.maxRequestsPerHour, p_window_seconds: 3600 });
   if (allowed !== true) return reply(429, { error: 'rate_limited' });
+  if (!(await isActiveAccount(db, link.user_id))) return reply(401, { error: 'unauthorized' }); // gesperrtes Konto
 
   let body: Row;
   try {

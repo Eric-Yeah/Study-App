@@ -75,6 +75,11 @@ Deno.serve(async (req) => {
       const min = Math.ceil((new Date(attempt.locked_until).getTime() - Date.now()) / 60_000);
       return json({ error: 'locked', message: `Zu viele falsche Passwörter. Versuche es in ${min} ${min === 1 ? 'Minute' : 'Minuten'} wieder.` }, 429);
     }
+    // Erst zählen, dann vergleichen: rate_hit zählt in einem Schritt, deshalb umgehen auch viele gleichzeitige Anfragen die Grenze nicht.
+    // Ein richtiges Passwort setzt den Zähler zurück.
+    const attemptKey = `adminpw:${userId}`;
+    const { data: mayTry } = await admin.rpc('rate_hit', { p_key: attemptKey, p_max: CONFIG.access.adminMaxAttempts, p_window_seconds: CONFIG.access.adminLockMinutes * 60 });
+    if (mayTry !== true) return json({ error: 'locked', message: `Zu viele falsche Passwörter. Versuche es in ${CONFIG.access.adminLockMinutes} Minuten wieder.` }, 429);
     const password = typeof body.password === 'string' ? body.password.slice(0, 200) : '';
     if (!password || !(await sameSecret(password, expected))) {
       const failed = Number(attempt?.failed ?? 0) + 1;
@@ -87,6 +92,7 @@ Deno.serve(async (req) => {
       await sleep(CONFIG.admin.wrongPasswordDelayMs);
       return json({ error: 'wrong_password', message: lock ? `Das Passwort stimmt nicht. Das Protokoll ist jetzt ${CONFIG.access.adminLockMinutes} Minuten gesperrt.` : 'Das Passwort stimmt nicht.' }, 403);
     }
+    await admin.from('rate_limits').delete().eq('key', attemptKey);
     if (attempt && (attempt.failed || attempt.locked_until)) await admin.from('admin_attempts').update({ failed: 0, locked_until: null }).eq('user_id', userId);
 
     const op = typeof body.op === 'string' ? body.op : 'report';

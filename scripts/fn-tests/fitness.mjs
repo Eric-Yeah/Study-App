@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 const UID = '11111111-2222-3333-4444-555555555555';
 const TOKEN = 'STU-ABCDEFGHJKLMNPQRSTUVWXYZ234567';
 const HASH = createHash('sha256').update(TOKEN).digest('hex');
-const db = { upserts: [], linkUsed: 0, failSave: false, hits: [], limited: false };
+const db = { upserts: [], linkUsed: 0, failSave: false, hits: [], limited: false, status: 'active' };
 globalThis.__cc = () => ({
   rpc: async (name, args) => { assert.equal(name, 'rate_hit'); db.hits.push(args); return { data: !db.limited }; },
   from: (table) => {
@@ -11,7 +11,7 @@ globalThis.__cc = () => ({
     const o = {
       select: () => o,
       eq: (c, v) => { f[c] = v; return o; },
-      maybeSingle: async () => (table === 'fitness_links' && f.token_hash === HASH ? { data: { id: 'l1', user_id: UID } } : { data: null }),
+      maybeSingle: async () => (table === 'accounts' ? (assert.equal(f.user_id, UID), { data: { status: db.status } }) : table === 'fitness_links' && f.token_hash === HASH ? { data: { id: 'l1', user_id: UID } } : { data: null }),
       upsert: async (rows, opts) => { db.upserts.push({ table, rows, opts }); return { error: db.failSave ? { message: 'x' } : null }; },
       update: () => ({ eq: async () => { db.linkUsed++; return { error: null }; } }),
     };
@@ -79,3 +79,7 @@ db.limited = true; db.upserts.length = 0; [st2] = await call({ days: [{ date: '2
 assert.equal(st2, 429); assert.equal(db.upserts.length, 0); db.limited = false;
 db.hits.length = 0; [st2] = await call({ days: [] }, 'STU-FALSCHFALSCHFALSCHFALSCH'); assert.equal(st2, 401); assert.equal(db.hits.length, 0);
 console.log('✓ Anfragegrenze je Verbindung (30 pro Stunde), erst nach gültigem Code gezählt');
+
+db.hits.length = 0; db.upserts.length = 0; for (const status of ['blocked', 'pending']) { db.status = status; [st2] = await call({ days: [{ date: '2026-10-01', sessions: 1, minutes: 30 }] }); assert.equal(st2, 401); }
+assert.equal(db.upserts.length, 0); db.status = 'active';
+console.log('✓ gesperrtes oder noch nicht freigegebenes Konto: der Code gilt nicht mehr');

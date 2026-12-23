@@ -13,6 +13,7 @@
 //   Nur Zahlen, nie ein Programmname.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { isActiveAccount } from '../_shared/activeAccount.ts';
 import { CONFIG } from '../_shared/config.ts';
 import { focusBlockStatus, readFocusBlock, readFocusBlockDay } from '../_shared/focusBlock.ts';
 
@@ -52,6 +53,7 @@ Deno.serve(async (req) => {
   if (!link) return json({ error: 'unauthorized' }, 401);
   const { data: allowed } = await db.rpc('rate_hit', { p_key: `focus:${link.id}`, p_max: F.maxRequestsPerHour, p_window_seconds: 3600 });
   if (allowed !== true) return json({ error: 'rate_limited' }, 429);
+  if (!(await isActiveAccount(db, link.user_id))) return json({ error: 'unauthorized' }, 401); // gesperrtes Konto
 
   let body: { report?: unknown } = {};
   try {

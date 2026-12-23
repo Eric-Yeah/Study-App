@@ -29,6 +29,7 @@ globalThis.__cc = (_url, key, opts) => {
       then: (res) => {
         if (table === 'accounts') return Promise.resolve({ data: [{ user_id: 'admin-id' }] }).then(res); 
         if (table === 'lesson_notes') return Promise.resolve({ data: db.notes.filter((n) => (f.id ?? []).includes(n.id)) }).then(res);
+        if (table === 'ai_usage' && db.usageFails) return Promise.resolve({ data: null, error: { message: 'x' } }).then(res);
         if (table === 'ai_usage') return Promise.resolve({ data: Object.values(db.rows).map((r) => ({ ...r })) }).then(res);
         return Promise.resolve({ data: [] }).then(res);
       } };
@@ -154,3 +155,5 @@ reset([reply('kein json')]); db.locks = 0; db.unlocks = 0; [st] = await call(bod
 reset([err(529, 'overloaded_error', 'x')]); db.locks = 0; db.unlocks = 0; [st] = await call(body); assert.deepEqual([db.locks, db.unlocks], [1, 1]);
 reset([]); db.locks = 0; db.unlocks = 0; [st] = await call({ ...body, examId: 'fremd' }); assert.equal(st, 404); assert.deepEqual([db.locks, db.unlocks], [1, 1]);
 ok('die Sperre wird nach Erfolg und nach jedem Fehler wieder gelöst');
+reset([]); db.usageFails = true; db.locks = 0; db.unlocks = 0; [st, b] = await call(body); assert.ok(st >= 500, String(st)); assert.equal(calls.length, 0); assert.deepEqual([db.locks, db.unlocks], [1, 1]); db.usageFails = false;
+ok('ist der Verbrauch nicht lesbar, geht nichts an Claude (Budget bleibt sicher)');

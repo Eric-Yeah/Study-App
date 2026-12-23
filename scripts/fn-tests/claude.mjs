@@ -95,6 +95,7 @@ const seed = () => {
   state.limited = false; state.hits.length = 0; state.fail = null; state.queried.length = 0;
   tables = {
     claude_links: [{ id: 'l1', user_id: UID, token_hash: HASH, last_used_at: null }],
+    accounts: [{ user_id: UID, status: 'active' }],
     profiles: [{ user_id: UID, name: 'Eric', role: 'student_school', stage: 'Q1', federal_state: 'HE' }],
     subjects: [
       { id: 's-math', user_id: UID, name: 'Mathe', type: 'problems', status: 'active', is_advanced: true, is_exam_subject: false, points: 9, difficulty: 3, scope: 'school' },
@@ -159,6 +160,9 @@ state.limited = true; [st] = await rpc('ping', {}); assert.equal(st, 429); state
 assert.ok(tables.claude_links[0].last_used_at, 'letzte Benutzung gemerkt');
 const viaHeader = await handler(new Request('http://x/functions/v1/claude-mcp', { method: 'POST', headers: { authorization: `Bearer ${TOKEN}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }) })); assert.equal(viaHeader.status, 200);
 ok('ohne oder mit falschem Code abgewiesen, nur POST, Grenze, Code auch im Header möglich');
+tables.accounts[0].status = 'blocked'; [st, b] = await rpc('tools/call', { name: 'overview', arguments: {} }); assert.equal(st, 401); assert.equal(b.result, undefined);
+tables.accounts = []; [st] = await rpc('ping', {}); assert.equal(st, 401); seed();
+ok('gesperrtes oder fehlendes Konto: der Code gilt nicht mehr');
 
 // --- Protokoll ---
 seed();

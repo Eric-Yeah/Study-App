@@ -12,6 +12,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '2026.12.23.3',
+    date: '23. Dezember 2026',
+    items: [
+      { icon: '🔒', title: 'Sicherheit', text: 'Ein Baustein der App, der die Seiten wechselt, ist auf dem neuesten Stand. Für dich ändert sich nichts an der Bedienung.' },
+    ],
+  },
+  {
     version: '2026.12.23.2',
     date: '23. Dezember 2026',
     items: [

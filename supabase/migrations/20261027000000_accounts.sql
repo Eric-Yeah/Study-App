@@ -32,11 +32,13 @@ drop trigger if exists on_auth_user_created_account on auth.users;
 create trigger on_auth_user_created_account after insert on auth.users for each row execute function public.handle_new_account();
 
 -- Bestehende Konten: alle warten, das Konto des Admins ist aktiv mit allen Funktionen
+-- (User-ID nicht hier eintragen, das Repo ist öffentlich. Bei einer neuen Datenbank vorher in derselben Sitzung:
+--  select set_config('app.admin_user_id', '<User-ID>', false); ohne sie wird kein Konto Admin)
 insert into public.accounts (user_id) select id from auth.users on conflict (user_id) do nothing;
 update public.accounts
    set status = 'active', is_admin = true, approved_at = now(), updated_at = now(),
        ai_features = array['summarize', 'cards', 'correct', 'practice', 'topics', 'style']::text[]
- where user_id = '6c2b1f16-0ae6-4c56-b257-95e8d2338656';
+ where user_id = nullif(current_setting('app.admin_user_id', true), '')::uuid;
 
 -- Ist das angemeldete Konto freigegeben? (für die Policies, ohne dass jemand fremde Zeilen sieht)
 create or replace function public.is_active() returns boolean

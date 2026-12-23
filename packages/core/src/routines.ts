@@ -12,6 +12,10 @@ export interface Routine {
   weekdays: number[];
   date: string | null;
   schoolOnly: boolean;
+  /** Serien aus dem Apple Kalender: erster und letzter Tag, ausgelassene Tage */
+  startsOn: string | null;
+  endsOn: string | null;
+  skip: string[];
 }
 
 export interface RoutineRow {
@@ -21,6 +25,9 @@ export interface RoutineRow {
   weekdays: number[];
   trip_date: string | null;
   school_only: boolean;
+  starts_on?: string | null;
+  ends_on?: string | null;
+  skip_dates?: string[] | null;
 }
 
 export const readRoutine = (r: RoutineRow): Routine => ({
@@ -30,6 +37,9 @@ export const readRoutine = (r: RoutineRow): Routine => ({
   weekdays: r.weekdays ?? [],
   date: r.trip_date,
   schoolOnly: r.school_only === true,
+  startsOn: r.starts_on ?? null,
+  endsOn: r.ends_on ?? null,
+  skip: r.skip_dates ?? [],
 });
 
 /** Die Termine eines Tages, früheste zuerst. */
@@ -37,7 +47,11 @@ export function routinesOn(list: readonly Routine[], iso: string, holidays: read
   const weekday = ((new Date(`${iso}T12:00:00Z`).getUTCDay() + 6) % 7) + 1;
   const free = holidayOn(holidays, iso) !== null;
   return list
-    .filter((r) => (r.date ? r.date === iso : r.weekdays.includes(weekday) && !(r.schoolOnly && free)))
+    .filter((r) => {
+      if (r.date) return r.date === iso;
+      if ((r.startsOn && iso < r.startsOn) || (r.endsOn && iso > r.endsOn) || r.skip.includes(iso)) return false;
+      return r.weekdays.includes(weekday) && !(r.schoolOnly && free);
+    })
     .sort((a, b) => a.from.localeCompare(b.from));
 }
 

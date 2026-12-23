@@ -149,7 +149,7 @@ const holidayName = (ctx: Ctx, iso: string): string | undefined => holidaysOf(ct
 async function loadRoutines(ctx: Ctx): Promise<(iso: string) => { title: string; from: string; to?: string }[]> {
   let rows: Row[] = [];
   try {
-    const { data, error } = await ctx.db.schema('daily').from('trips').select('title, arrive_at, end_at, weekdays, trip_date, school_only').eq('user_id', ctx.userId);
+    const { data, error } = await ctx.db.schema('daily').from('trips').select('title, arrive_at, end_at, weekdays, trip_date, school_only, starts_on, ends_on, skip_dates').eq('user_id', ctx.userId);
     if (!error) rows = data ?? [];
   } catch {
     /* keine Daily App */
@@ -158,7 +158,11 @@ async function loadRoutines(ctx: Ctx): Promise<(iso: string) => { title: string;
     const wd = ((new Date(iso + 'T00:00:00Z').getUTCDay() + 6) % 7) + 1;
     const free = holidayName(ctx, iso) !== undefined;
     return rows
-      .filter((r) => (r.trip_date ? r.trip_date === iso : arr(r.weekdays).includes(wd) && !(r.school_only && free)))
+      .filter((r) => {
+        if (r.trip_date) return r.trip_date === iso;
+        if ((r.starts_on && iso < String(r.starts_on)) || (r.ends_on && iso > String(r.ends_on)) || arr(r.skip_dates).includes(iso)) return false;
+        return arr(r.weekdays).includes(wd) && !(r.school_only && free);
+      })
       .map((r) => ({ title: String(r.title), from: String(r.arrive_at).slice(0, 5), to: clock(r.end_at) }))
       .sort((a, b) => a.from.localeCompare(b.from));
   };

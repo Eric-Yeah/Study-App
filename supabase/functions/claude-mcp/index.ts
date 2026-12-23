@@ -132,6 +132,38 @@ async function loadCtx(db: Db, userId: string): Promise<Ctx> {
 }
 
 const subjectOf = (ctx: Ctx, id: unknown, what: string): Row => ctx.subjects.find((s) => s.id === id) ?? bad(`${what}: Fach „${String(id)}“ nicht gefunden (get_subjects zeigt die Ids).`);
+const HOLIDAY_NAMES: Record<string, string> = { herbst: 'Herbstferien', weihnachten: 'Weihnachtsferien', ostern: 'Osterferien', sommer: 'Sommerferien' };
+
+/** Schulferien des Bundeslands aus dem Profil (nur in der Schule, bisher nur Hessen). */
+function holidaysOf(ctx: Ctx): { name: string; from: string; to: string }[] {
+  const states: Record<string, readonly { kind: string; from: string; to: string }[]> = CONFIG.holidays.states;
+  const list = ctx.mode === 'school' ? states[ctx.profile?.federal_state ?? ''] ?? [] : [];
+  return list.map((h) => ({ name: HOLIDAY_NAMES[h.kind] ?? h.kind, from: h.from, to: h.to }));
+}
+const holidayName = (ctx: Ctx, iso: string): string | undefined => holidaysOf(ctx).find((h) => h.from <= iso && iso <= h.to)?.name;
+
+/**
+ * Feste Termine aus der Daily App (daily.trips): nur Name und Zeiten, die Adressen sind für die Function gesperrt.
+ * Fehlt die Daily App, gibt es keine. Schul-Termine fallen wöchentlich in den Ferien aus.
+ */
+async function loadRoutines(ctx: Ctx): Promise<(iso: string) => { title: string; from: string; to?: string }[]> {
+  let rows: Row[] = [];
+  try {
+    const { data, error } = await ctx.db.schema('daily').from('trips').select('title, arrive_at, end_at, weekdays, trip_date, school_only').eq('user_id', ctx.userId);
+    if (!error) rows = data ?? [];
+  } catch {
+    /* keine Daily App */
+  }
+  return (iso) => {
+    const wd = ((new Date(iso + 'T00:00:00Z').getUTCDay() + 6) % 7) + 1;
+    const free = holidayName(ctx, iso) !== undefined;
+    return rows
+      .filter((r) => (r.trip_date ? r.trip_date === iso : arr(r.weekdays).includes(wd) && !(r.school_only && free)))
+      .map((r) => ({ title: String(r.title), from: String(r.arrive_at).slice(0, 5), to: clock(r.end_at) }))
+      .sort((a, b) => a.from.localeCompare(b.from));
+  };
+}
+
 const freeWeekdays = (n: number): string[] => (CONFIG.schedule.freeWeekdays[n] ?? []).map((d) => WEEKDAYS[d]);
 
 /** Der Vorschlag der App gilt als veraltet, sobald sich etwas ändert, woraus er entsteht. */
@@ -234,6 +266,9 @@ async function overview(_a: Row, ctx: Ctx) {
     today,
     weekday: weekday(today),
     mode: ctx.mode === 'uni' ? 'Studium' : 'Schule',
+    ...(ctx.mode === 'school'
+      ? { holidays: { current: holidaysOf(ctx).find((h) => h.from <= today && today <= h.to) ?? null, upcoming: holidaysOf(ctx).filter((h) => h.from > today).slice(0, CONFIG.holidays.listed), note: 'Schulferien, from und to sind der erste und letzte Ferientag. In den Ferien ist kein Unterricht.' } }
+      : {}),
     profile: ctx.profile ? { name: ctx.profile.name, stage: ctx.profile.stage, federalState: ctx.profile.federal_state } : null,
     planFrame: { dailyLimitMin: ctx.plan.dailyLimitMin, freeDaysPerWeek: ctx.plan.freeDaysPerWeek, freeWeekdays: freeWeekdays(ctx.plan.freeDaysPerWeek), note: 'Rahmen nur für den App-Vorschlag. Claudes eigener Plan hat feste Blöcke je Tag.' },
     subjects: ctx.subjects.map((s) => ({
@@ -373,6 +408,7 @@ async function getPlan(a: Row, ctx: Ctx) {
     sessionsSince(ctx, Math.max(0, Math.min(C.readLimit.sessionsDays, dayDiff(from, ctx.today)))),
   ]);
   const ids = new Set(ctx.subjects.map((s) => s.id));
+  const routinesOf = await loadRoutines(ctx);
   const learned = learnedByDay(sessions);
   const mine = blocks.filter((b) => ids.has(b.subject_id));
   const days = [];
@@ -381,6 +417,8 @@ async function getPlan(a: Row, ctx: Ctx) {
     days.push({
       date: d,
       weekday: weekday(d),
+      holiday: holidayName(ctx, d),
+      routines: routinesOf(d),
       plannedMin: todays.reduce((s, b) => s + b.minutes, 0),
       learnedMin: learned[d]?.total ?? 0,
       blocks: todays.map((b) => planBlockOut(b, ctx.subjects, ctx.betaTimes)),
@@ -395,10 +433,12 @@ async function getSchedule(a: Row, ctx: Ctx) {
   const from = a.from == null ? ctx.today : isDate(a.from) ? a.from : bad('from: YYYY-MM-DD.');
   const to = a.to == null ? addDays(from, 6) : isDate(a.to) ? a.to : bad('to: YYYY-MM-DD.');
   if (to < from || dayDiff(from, to) > 20) bad('Zeitraum: to nicht vor from, höchstens 21 Tage.');
+  const routinesOf = await loadRoutines(ctx);
   if (ctx.mode === 'uni') {
     const events = await ok<Row[]>(ctx.db.from('events').select('*').eq('user_id', ctx.userId));
     return {
       mode: 'Studium',
+      routines: Array.from({ length: dayDiff(from, to) + 1 }, (_, i) => addDays(from, i)).map((d) => ({ date: d, routines: routinesOf(d) })).filter((d) => d.routines.length),
       note: 'Termine des Stundenplans. weekday 0 = Montag bis 6 = Sonntag (wiederkehrend), every 2 = alle 2 Wochen, Zeiten in Minuten seit Mitternacht. kind blocked = gesperrte Zeit (Job, Pendeln).',
       events: events.slice(0, 150).map((e) => ({
         title: e.title,
@@ -422,7 +462,8 @@ async function getSchedule(a: Row, ctx: Ctx) {
   const days = [];
   for (let d = from; d <= to; d = addDays(d, 1)) {
     const wd = (new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7; // 0 = Montag
-    const day = wd > 4 || (typeof tt.validFrom === 'string' && d < tt.validFrom) ? [] : lessons.filter((l) => l.weekday === wd).sort((x, y) => x.period - y.period);
+    const holiday = holidayName(ctx, d);
+    const day = holiday || wd > 4 || (typeof tt.validFrom === 'string' && d < tt.validFrom) ? [] : lessons.filter((l) => l.weekday === wd).sort((x, y) => x.period - y.period);
     const taken = new Set<number>();
     for (const l of day) for (let p = l.period; p < l.period + (l.span || 1); p++) taken.add(p);
     const first = day.length ? Math.min(...day.map((l) => l.period)) : 0;
@@ -431,12 +472,14 @@ async function getSchedule(a: Row, ctx: Ctx) {
     days.push({
       date: d,
       weekday: weekday(d),
+      holiday,
+      routines: routinesOf(d),
       schoolUntil: day.length ? day.reduce((m, l) => (l.end > m ? l.end : m), '') : null,
       lessons: day.map((l) => ({ period: l.period, start: l.start, end: l.end, subject: l.abbr, room: l.room || undefined })),
       freePeriods: free.map((p) => ({ period: p.period, start: p.start, end: p.end, lunch: p.period > CONFIG.school.lunchAfterPeriod && p.period < CONFIG.school.lunchBeforePeriod ? true : undefined })),
     });
   }
-  return { mode: 'Schule', days, note: 'Regulärer Stundenplan aus Lanis (Vertretungen sind nicht enthalten). Freistunden in der Mittagspause (lunch) zählen nicht als Lernzeit.' };
+  return { mode: 'Schule', days, note: 'Regulärer Stundenplan aus Lanis (Vertretungen sind nicht enthalten). Freistunden in der Mittagspause (lunch) zählen nicht als Lernzeit. Tage mit holiday sind Ferien ohne Unterricht.' };
 }
 
 async function getNotes(a: Row, ctx: Ctx) {
@@ -1181,6 +1224,8 @@ const INSTRUCTIONS = [
   'SCHREIBEN (set_plan_days, clear_plan, set_plan_frame, change_tasks, change_exam, change_topics, change_subject): NUR wenn Eric es ausdrücklich verlangt oder bestätigt hat („trag das ein“, „ja, mach das“), nachdem du ihm die konkrete Änderung in Worten genannt hast. Nie auf eigene Initiative, nie aus Annahmen. Ein Auftrag pro bestätigter Änderung, nicht doppelt senden. Fasse danach kurz zusammen, was du eingetragen hast.',
   'Anders als bei Overload wird hier SOFORT geschrieben, nicht vorgemerkt: Eric sieht es gleich im Plan und kann jede Änderung 14 Tage lang unter Einstellungen → Claude zurücknehmen. Sag „eingetragen“, wenn das Werkzeug `saved: true` meldet, sonst nicht.',
   'Plan: Ein Block hat Fach, Minuten (Vielfaches von 5) und eine Notiz, Uhrzeiten nur mit der Beta Block-Zeiten. `set_plan_days` ersetzt jeden genannten Tag komplett; nicht genannte Tage bleiben, ein Tag ohne Block gilt als lernfrei. Vergangene Tage lassen sich nicht ändern. Halte den Plan übersichtlich: je Fach und Tag möglichst ein Block, Notizen kurz (ein Satz, etwa 80 Zeichen), Details gehören in den Chat, nicht in die App. Plane Wiederholung und Pausen ein und nimm lieber weniger, dafür sicher machbare Tage. Der Planrahmen (set_plan_frame) steuert nur den Vorschlag der App.',
+  'FERIEN: overview.holidays nennt die Schulferien, get_plan und get_schedule markieren Ferientage (holiday). Dann ist kein Unterricht. Plane Ferien nicht von selbst voll: frag Eric, ob und wie viel er in den Ferien lernen will und ob er verreist.',
+  'TERMINE: get_plan und get_schedule nennen je Tag routines, feste Termine aus der Daily App (from und to, Berliner Zeit). Plane Lernzeit darum herum, rechne Weg und Pause davor und danach ein und lege keine Uhrzeit hinein.',
   'Fächer: Nutze nur Ids aus get_subjects (je nach Modus Schule oder Studium). Klausuren aus Lanis haben einen Termin der Schule; verschiebst du ihn, gilt Erics Termin vor Lanis. Bewusst NICHT möglich: Klausuren anlegen oder löschen, Fächer anlegen oder löschen, Karteikarten, Korrekturen, Konto und Einstellungen.',
   'BETA BLOCK-ZEITEN (nur wenn `overview.blockTimes.enabled` true ist, sonst ignorieren und Eric nicht damit belästigen): Blöcke dürfen eine Uhrzeit haben (`start`, HH:MM, Berliner Zeit; nur Anzeige, du kennst Stundenplan und Freistunden aus get_schedule und vermeidest Überschneidungen). Wenn Eric mit dir einen Block durcharbeitet, machst du das SELBSTSTÄNDIG und ohne extra Rückfrage (Eric hat das mit dem Einschalten der Beta erlaubt): `start_block`, sobald er beginnt („los“), `finish_block`, sobald er fertig ist; der Server misst die Zeit, du schätzt nie selbst. Die Bilanz ist Plan minus Ist: 60 min geplant und 70 gebraucht sind 10 min im Minus, 50 gebraucht sind 10 min im Plus; die Tagesbilanz ist die Summe der fertigen Blöcke (offene zählen nicht, kein Übertrag auf den nächsten Tag). Sag Eric nach jedem beendeten Block kurz die Differenz und die Tagesbilanz. Meldet `finish_block` `needsMinutes`, frag ihn nach der echten Zeit. Nur Blöcke von heute startest du; ändere beim Umplanen eines Tages mit gestarteten oder fertigen Blöcken nur die übrigen (die anderen bleiben). Diese Erlaubnis gilt nur für start_block und finish_block, alles andere braucht weiter Erics Ja. Die Zeit ist eine Orientierung, kein Urteil: bewerte Eric nicht für Plus oder Minus.',
   'Keine Gesundheits- oder Diagnoseratschläge; Energie und Schlaf aus overview nur als Hinweis auf Erholung benutzen.',

@@ -4249,3 +4249,17 @@ a.chip {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.holiday-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.holiday-list li {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}

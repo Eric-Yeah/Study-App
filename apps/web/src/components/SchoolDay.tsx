@@ -1,8 +1,24 @@
-import { dayView, lessonsOn, splitFreePeriods, substitutionsStale, toIsoDate, type SubstitutionEntry, type TimetableLesson } from '@study/core';
+import {
+  CONFIG,
+  dayView,
+  HOLIDAY_NAMES,
+  holidayOn,
+  holidaysFor,
+  holidayTiming,
+  lessonsOn,
+  splitFreePeriods,
+  substitutionsStale,
+  toIsoDate,
+  upcomingHolidays,
+  type Holiday,
+  type SubstitutionEntry,
+  type TimetableLesson,
+} from '@study/core';
 import { Link } from 'react-router-dom';
 import { formatAgendaDay, formatMinutes } from '../lib/format';
 import { useLanisAuto } from '../lib/lanisAuto';
 import { useStore } from '../state/store';
+import { holidayCountdown, holidayRange } from './HolidayCard';
 
 const KIND_LABEL = { cancelled: 'Entfall', substitute: 'Vertretung', room: 'Raumwechsel', other: 'Änderung' } as const;
 
@@ -48,11 +64,30 @@ function SubTag({ s }: { s: SubstitutionEntry }) {
 /** "2026-10-22T14:25" -> "22.10. 14:25" */
 const standText = (iso: string | null) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}. ${iso.slice(11, 16)}` : null);
 
-/** Schule heute (oder am nächsten Schultag): Stunden, Freistunden und Vertretungen aus Lanis. */
+/** Statt des Schultags, solange Ferien sind. */
+function HolidayDay({ holiday, today }: { holiday: Holiday; today: string }) {
+  return (
+    <div className="card stack">
+      <div className="between">
+        <h2>{HOLIDAY_NAMES[holiday.kind]}</h2>
+        <span className="tag ok">{holidayCountdown(holiday, today)}</span>
+      </div>
+      <p className="muted">Kein Unterricht · {holidayRange(holiday)}</p>
+    </div>
+  );
+}
+
+/** Schule heute (oder am nächsten Schultag): Stunden, Freistunden und Vertretungen aus Lanis. In den Ferien nur die Ferien. */
 export function SchoolDay() {
   const { state } = useStore();
   const auto = useLanisAuto();
   const tt = state.timetable;
+  const todayIso = toIsoDate(new Date());
+  const holidays = holidaysFor(state.profile?.federalState);
+  const current = holidayOn(holidays, todayIso);
+  if (current) return <HolidayDay holiday={current} today={todayIso} />;
+  const [next] = upcomingHolidays(holidays, todayIso, 1);
+  const soon = next && holidayTiming(next, todayIso).startsIn <= CONFIG.holidays.soonDays ? next : null;
 
   if (!tt) {
     return (
@@ -66,9 +101,10 @@ export function SchoolDay() {
     );
   }
 
-  const todayIso = toIsoDate(new Date());
   let iso = todayIso;
   for (let i = 0; i < 5 && lessonsOn(tt, iso).length === 0; i++) iso = addDay(iso, 1);
+  // Wochenende direkt vor den Ferien: kein Schultag mehr in Sicht, dann zählen die Ferien
+  if (soon && lessonsOn(tt, iso).length === 0 && holidayOn(holidays, iso)) return <HolidayDay holiday={soon} today={todayIso} />;
   const view = dayView(tt, state.substitutions, state.subjects, iso);
   const { study: free, lunch } = splitFreePeriods(tt, iso);
   const rows = [
@@ -92,6 +128,11 @@ export function SchoolDay() {
         )}
       </div>
 
+      {soon && (
+        <p className="hint">
+          {HOLIDAY_NAMES[soon.kind]} {holidayCountdown(soon, todayIso)} ({holidayRange(soon)})
+        </p>
+      )}
       {rows.length === 0 && <p className="hint">Keine Stunden in den nächsten Tagen im Plan.</p>}
       <div className="sch">
         {rows.map((r) =>

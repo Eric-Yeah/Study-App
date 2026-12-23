@@ -39,6 +39,8 @@ export interface Timetable {
   validFrom: string | null;
   periods: TimetablePeriod[];
   lessons: TimetableLesson[];
+  /** Ferien: an diesen Tagen ist kein Unterricht. Setzt die App aus dem Bundesland (state/scope.ts), wird nicht gespeichert. */
+  holidays?: readonly { from: string; to: string }[];
 }
 
 const plain = (html: string) =>
@@ -134,6 +136,7 @@ export function lessonsOn(tt: Timetable, iso: string): TimetableLesson[] {
   const wd = weekdayIndex(iso);
   if (wd > 4) return [];
   if (tt.validFrom && iso < tt.validFrom) return [];
+  if (tt.holidays?.some((h) => h.from <= iso && iso <= h.to)) return [];
   return tt.lessons.filter((l) => l.weekday === wd);
 }
 

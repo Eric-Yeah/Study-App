@@ -1,10 +1,12 @@
-import { lessonsOn, splitFreePeriods, toIsoDate, type Timetable } from '@study/core';
+import { HOLIDAY_NAMES, holidayOn, holidaysFor, lessonsOn, routinesOn, routineText, splitFreePeriods, toIsoDate, type Timetable } from '@study/core';
 import { ChevronDown, ChevronRight, Plus, Sparkles, Trash2, Utensils } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BalanceChip } from '../components/BalanceChip';
+import { HolidayCard } from '../components/HolidayCard';
 import { TimetableGrid } from '../components/TimetableGrid';
 import { formatAgendaDay, formatMinutes } from '../lib/format';
+import { useRoutines } from '../lib/routines';
 import { claudeBlocksFor, examsWithPlans, learnedMinutesOn, type PlanBlockView } from '../state/selectors';
 import { useMode } from '../lib/mode';
 import { useStore } from '../state/store';
@@ -36,6 +38,8 @@ function DayCard({
   blocks,
   timed,
   school,
+  holiday,
+  appointments,
   onRemove,
 }: {
   date: string;
@@ -44,6 +48,10 @@ function DayCard({
   /** Beta Block-Zeiten an: Uhrzeiten, Status und Tagesbilanz zeigen */
   timed: boolean;
   school: { until: string; free: number; lunch: boolean } | null;
+  /** Name der Ferien an diesem Tag */
+  holiday: string | null;
+  /** Feste Termine aus der Daily App */
+  appointments: string[];
   onRemove: (id: string) => void;
 }) {
   const { dow, dom, month } = dayParts(date);
@@ -77,7 +85,8 @@ function DayCard({
         <div className="day-title">
           <strong>{formatAgendaDay(date, todayIso)}</strong>
           <span className="hint">
-            {school ? `Schule bis ${school.until}` : 'Kein Unterricht'}
+            {school ? `Schule bis ${school.until}` : holiday ?? 'Kein Unterricht'}
+            {appointments.length > 0 ? ` · ${appointments.join(' · ')}` : ''}
             {school && school.free > 0 ? ` · ${school.free} ${school.free === 1 ? 'Freistunde' : 'Freistunden'}` : ''}
             {school?.lunch && (
               <>
@@ -149,6 +158,7 @@ export function Plan() {
   const today = new Date();
   const todayIso = toIsoDate(today);
   const list = examsWithPlans(state, today);
+  const routines = useRoutines();
 
   const monday = new Date(today);
   monday.setDate(today.getDate() - ((today.getDay() + 6) % 7));
@@ -177,6 +187,11 @@ export function Plan() {
     return { date, blocks: claudeBlocksFor(state, date) };
   }).filter((d) => d.blocks.length > 0 || d.date === todayIso);
   const hasPlan = state.claudePlan.some((b) => b.date >= todayIso);
+  const holidays = isUni ? [] : holidaysFor(state.profile?.federalState);
+  const holidayName = (date: string) => {
+    const h = holidayOn(holidays, date);
+    return h ? HOLIDAY_NAMES[h.kind] : null;
+  };
 
   return (
     <div className="stack" style={{ gap: 22 }}>
@@ -207,6 +222,8 @@ export function Plan() {
           </Link>
         </div>
       )}
+
+      {!isUni && <HolidayCard />}
 
       <div className="card">
         <div
@@ -254,6 +271,8 @@ export function Plan() {
               blocks={day.blocks}
               timed={state.betaBlockTimes}
               school={state.timetable ? schoolInfo(state.timetable, day.date) : null}
+              holiday={holidayName(day.date)}
+              appointments={routinesOn(routines, day.date, holidays).map(routineText)}
               onRemove={(id) => dispatch({ type: 'removeClaudeBlock', id })}
             />
           ))}

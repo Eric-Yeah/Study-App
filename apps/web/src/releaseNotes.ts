@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '2026.12.23.1',
+    date: '23. Dezember 2026',
+    items: [
+      { icon: '🏖️', title: 'Schulferien im Plan', text: 'Die App kennt jetzt die Ferien in Hessen. Der Plan zeigt, welche Ferien laufen oder kommen, wie lange sie dauern und wie viele Tage noch bleiben. An Ferientagen gibt es keinen Unterricht und keine Freistunden, Hausaufgaben werden auf die erste Stunde danach gelegt, und Claude sieht die Ferien beim Planen.' },
+      { icon: '📌', title: 'Feste Termine beim Planen', text: 'Routinen aus der Daily App stehen im Plan an ihrem Tag, und Claude plant darum herum. Gelesen werden nur Name und Zeiten, keine Adressen.' },
+    ],
+  },
+  {
     version: '2026.12.08.1',
     date: '8. Dezember 2026',
     items: [

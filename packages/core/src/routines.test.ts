@@ -12,6 +12,10 @@ describe('Routinen beim Planen', () => {
     expect(routinesOn(list, '2026-12-23').map((r) => r.title)).toEqual(['Arzt', 'Nachhilfe']);
     expect(routinesOn(list, '2026-12-17')).toEqual([]);
   });
+  it('beachtet Anfang, Ende und ausgelassene Tage einer Serie', () => {
+    const series = [readRoutine({ ...row, starts_on: '2026-12-09', ends_on: '2026-12-23', skip_dates: ['2026-12-16'] })];
+    expect(['2026-12-02', '2026-12-09', '2026-12-16', '2026-12-23', '2026-12-30'].map((d) => routinesOn(series, d).length)).toEqual([0, 1, 0, 1, 0]);
+  });
   it('lässt Schul-Termine in den Ferien aus', () => {
     expect(routinesOn(list, '2026-12-23', holidaysFor('Hessen')).map((r) => r.title)).toEqual(['Arzt']);
   });

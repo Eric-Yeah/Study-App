@@ -525,6 +525,7 @@ tables.profiles[0].federal_state = 'Hessen';
 tables['daily.trips'] = [
   { user_id: UID, title: 'Nachhilfe', origin: 'Geheimweg 1', destination: 'Geheimweg 2', arrive_at: '16:00:00', end_at: '17:00:00', weekdays: [2], trip_date: null, school_only: true },
   { user_id: UID, title: 'Training', arrive_at: '18:00:00', end_at: null, weekdays: [2], trip_date: null, school_only: false },
+  { user_id: UID, title: 'Kurs', arrive_at: '19:00:00', end_at: null, weekdays: [2], trip_date: null, school_only: false, starts_on: '2027-01-05', ends_on: null, skip_dates: [] },
   { user_id: OTHER, title: 'Fremd', arrive_at: '08:00:00', end_at: null, weekdays: [2], trip_date: null, school_only: false },
 ];
 r = await call('get_schedule', { from: '2026-12-22', to: '2026-12-29' });

@@ -12,6 +12,13 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: '2026.12.23.2',
+    date: '23. Dezember 2026',
+    items: [
+      { icon: '🗓️', title: 'Ausgefallene Tage beim Planen', text: 'Fällt in deinem Kalender ein einzelner Tag einer Routine aus oder endet eine Serie, plant die App und Claude ihn nicht mehr ein.' },
+    ],
+  },
+  {
     version: '2026.12.23.1',
     date: '23. Dezember 2026',
     items: [

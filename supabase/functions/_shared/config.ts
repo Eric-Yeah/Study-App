@@ -518,6 +518,35 @@ export const CONFIG = {
     // Das Verhältnis aus Plan und Ist: so viele Tage bleibt der Vorschlag der App gültig, bevor er als veraltet gilt
     suggestionStaleHours: 36,
   },
+  // Schulferien je Bundesland, erster und letzter Ferientag (beide eingeschlossen). Bisher nur Hessen.
+  // Quelle: https://kultus.hessen.de/schulsystem/ferien/ferientermine (abgerufen am 23.12.2026).
+  // Bewegliche Ferientage legt jede Schule selbst fest, sie fehlen hier.
+  // Die Daily App liest dieselbe Liste aus der Tabelle school_holidays (Migration 20261223000000), ein Test vergleicht beide.
+  holidays: {
+    soonDays: 14, // so viele Tage vorher kündigt die App Ferien auf Heute an
+    listed: 5, // so viele kommende Ferien zeigt der Plan
+    states: {
+      Hessen: [
+        { kind: 'sommer', from: '2026-06-29', to: '2026-08-07' },
+        { kind: 'herbst', from: '2026-10-05', to: '2026-10-17' },
+        { kind: 'weihnachten', from: '2026-12-23', to: '2027-01-12' },
+        { kind: 'ostern', from: '2027-03-22', to: '2027-04-02' },
+        { kind: 'sommer', from: '2027-06-28', to: '2027-08-06' },
+        { kind: 'herbst', from: '2027-10-04', to: '2027-10-16' },
+        { kind: 'weihnachten', from: '2027-12-23', to: '2028-01-11' },
+        { kind: 'ostern', from: '2028-04-03', to: '2028-04-14' },
+        { kind: 'sommer', from: '2028-07-03', to: '2028-08-11' },
+        { kind: 'herbst', from: '2028-10-09', to: '2028-10-20' },
+        { kind: 'weihnachten', from: '2028-12-27', to: '2029-01-12' },
+        { kind: 'ostern', from: '2029-03-29', to: '2029-04-13' },
+        { kind: 'sommer', from: '2029-07-16', to: '2029-08-24' },
+        { kind: 'herbst', from: '2029-10-15', to: '2029-10-26' },
+        { kind: 'weihnachten', from: '2029-12-24', to: '2030-01-11' },
+        { kind: 'ostern', from: '2030-04-08', to: '2030-04-22' },
+        { kind: 'sommer', from: '2030-07-22', to: '2030-08-30' },
+      ],
+    },
+  },
 } as const;
 
 export type Config = typeof CONFIG;

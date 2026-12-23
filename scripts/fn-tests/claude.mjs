@@ -77,6 +77,7 @@ function builder(table) {
 }
 globalThis.__cc = () => ({
   from: builder,
+  schema: (name) => ({ from: (table) => builder(`${name}.${table}`) }),
   rpc: async (name, args) => {
     assert.equal(name, 'rate_hit');
     state.hits.push(args);
@@ -505,6 +506,33 @@ tables.claude_changes.push({ user_id: UID, created_at: '2026-10-01T00:00:00Z', t
 await call('set_plan_days', { days: [day('2026-12-10', [m(30)])] }); assert.ok(!tables.claude_changes.some((c) => c.tool === 'alt'), 'alte Einträge aufgeräumt');
 r = await call('list_changes'); assert.equal(r.changes.length, 2); assert.equal(r.changes[0].tool, 'set_plan_days');
 ok('Fehler: Datenbankfehler ohne Einzelheiten, Protokollfehler als Warnung, alte Einträge aufgeräumt');
+
+// --- Schulferien ---
+seed();
+tables.profiles[0].federal_state = 'Hessen';
+r = await call('overview'); assert.equal(r.holidays.current, null); assert.deepEqual(r.holidays.upcoming[0], { name: 'Weihnachtsferien', from: '2026-12-23', to: '2027-01-12' });
+r = await call('get_schedule', { from: '2026-12-22', to: '2026-12-29' });
+assert.equal(r.days[0].holiday, undefined); assert.equal(r.days[0].lessons.length, 2); // Dienstag vor den Ferien
+assert.equal(r.days[7].holiday, 'Weihnachtsferien'); assert.equal(r.days[7].lessons.length, 0); assert.equal(r.days[7].freePeriods.length, 0); // Dienstag in den Ferien
+r = await call('get_plan', { from: '2026-12-22', to: '2026-12-23' }); assert.equal(r.days[0].holiday, undefined); assert.equal(r.days[1].holiday, 'Weihnachtsferien');
+tables.profiles[0].federal_state = 'Bayern';
+r = await call('overview'); assert.deepEqual(r.holidays.upcoming, []);
+ok('Schulferien: Übersicht, Stundenplan und Plan markieren Ferientage, ohne Unterricht, nur für Hessen');
+
+// --- feste Termine aus der Daily App ---
+seed();
+tables.profiles[0].federal_state = 'Hessen';
+tables['daily.trips'] = [
+  { user_id: UID, title: 'Nachhilfe', origin: 'Geheimweg 1', destination: 'Geheimweg 2', arrive_at: '16:00:00', end_at: '17:00:00', weekdays: [2], trip_date: null, school_only: true },
+  { user_id: UID, title: 'Training', arrive_at: '18:00:00', end_at: null, weekdays: [2], trip_date: null, school_only: false },
+  { user_id: OTHER, title: 'Fremd', arrive_at: '08:00:00', end_at: null, weekdays: [2], trip_date: null, school_only: false },
+];
+r = await call('get_schedule', { from: '2026-12-22', to: '2026-12-29' });
+assert.deepEqual(r.days[0].routines, [{ title: 'Nachhilfe', from: '16:00', to: '17:00' }, { title: 'Training', from: '18:00' }]);
+assert.deepEqual(r.days[7].routines, [{ title: 'Training', from: '18:00' }]); // Ferien: der Schul-Termin fällt aus
+r = await call('get_plan', { from: '2026-12-22', to: '2026-12-22' }); assert.equal(r.days[0].routines.length, 2);
+assert.ok(!JSON.stringify(r).includes('Geheimweg'), 'keine Adressen');
+ok('Termine aus der Daily App: je Tag in Stundenplan und Plan, ohne Adressen und fremde Konten, Schul-Termine nicht in den Ferien');
 
 // --- fremde Daten und Geheimnisse ---
 seed();

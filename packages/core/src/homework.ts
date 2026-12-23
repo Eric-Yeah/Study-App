@@ -278,11 +278,16 @@ export function subjectForCourse(course: string, subjects: { id: string; name: s
   return loose?.id ?? matchSubject(base, subjects);
 }
 
-/** Nächster Tag nach dem Eintrag (höchstens 14 Tage später), an dem das Fach laut Stundenplan stattfindet. Null ohne Stundenplan, Fach oder Treffer. */
+const inHolidays = (tt: Timetable, iso: string): boolean => tt.holidays?.some((h) => h.from <= iso && iso <= h.to) ?? false;
+
+/** Nächster Tag nach dem Eintrag (höchstens 14 Tage später, Ferientage zählen nicht), an dem das Fach laut Stundenplan stattfindet. Null ohne Stundenplan, Fach oder Treffer. */
 export function nextLessonDay(entryDate: string, subjectId: string | null, timetable: Timetable | null, subjects: { id: string; name: string }[]): string | null {
   if (!timetable || !subjectId) return null;
-  for (let i = 1; i <= 14; i++) {
+  let school = 0;
+  for (let i = 1; school < 14 && i <= 90; i++) {
     const day = addDays(entryDate, i);
+    if (inHolidays(timetable, day)) continue;
+    school++;
     if (lessonsOn(timetable, day).some((l) => matchSubject(l.abbr, subjects) === subjectId)) return day;
   }
   return null;
@@ -295,10 +300,10 @@ export function nextLessonDay(entryDate: string, subjectId: string | null, timet
 export function dueDateFor(entryDate: string, subjectId: string | null, timetable: Timetable | null, subjects: { id: string; name: string }[]): string {
   const lesson = nextLessonDay(entryDate, subjectId, timetable, subjects);
   if (lesson) return lesson;
-  for (let i = 1; i <= 3; i++) {
+  for (let i = 1; i <= 90; i++) {
     const day = addDays(entryDate, i);
     const wd = new Date(`${day}T12:00:00Z`).getUTCDay();
-    if (wd !== 0 && wd !== 6) return day;
+    if (wd !== 0 && wd !== 6 && !(timetable && inHolidays(timetable, day))) return day;
   }
   return addDays(entryDate, 1);
 }
